@@ -65,7 +65,7 @@ class CustomerEndpointsTest extends ApiTestCase
 
         $response->assertStatus(422)
             ->assertJson(['success' => false])
-            ->assertJsonStructure(['success', 'message', 'errors' => ['name', 'mobile']]);
+            ->assertJsonStructure(['success', 'message', 'errors' => ['name', 'mobile', 'specialist']]);
     }
 
     public function test_creating_a_customer_rejects_an_invalid_email(): void
@@ -88,6 +88,7 @@ class CustomerEndpointsTest extends ApiTestCase
             'mobile'    => '01099887766',
             'email'     => 'nour@example.test',
             'region_id' => 90001,
+            'specialist' => 1,
         ]);
 
         $response->assertStatus(201)
@@ -152,7 +153,6 @@ class CustomerEndpointsTest extends ApiTestCase
             'mobile'      => '01555000999',
             'region_id'   => 90001,
             'type'        => 2,
-            'category_id' => 3,
             'specialist'  => 1,
             'limit'       => 7500,
             'city'        => 'Tanta',
@@ -164,7 +164,7 @@ class CustomerEndpointsTest extends ApiTestCase
         $response->assertJsonPath('data.region_id', 90001)
             ->assertJsonPath('data.region.id', 90001)
             ->assertJsonPath('data.type', 2)
-            ->assertJsonPath('data.category_id', 3)
+            ->assertJsonPath('data.category_id', null)
             ->assertJsonPath('data.specialist', 1)
             ->assertJsonPath('data.city', 'Tanta')
             ->assertJsonPath('data.active', true);
@@ -192,6 +192,7 @@ class CustomerEndpointsTest extends ApiTestCase
             'mobile'    => '01555777888',
             'latitude'  => 30.0444,
             'longitude' => 31.2357,
+            'specialist' => 1,
         ])->assertStatus(201);
 
         // The columns are varchar; the resource casts them back to numbers.
@@ -224,6 +225,34 @@ class CustomerEndpointsTest extends ApiTestCase
             ->assertOk()
             ->assertJsonPath('data.latitude', null)
             ->assertJsonPath('data.longitude', null);
+    }
+
+    public function test_a_medical_specialty_is_required_only_for_doctors(): void
+    {
+        $this->asSeller();
+        $customer = ['name' => 'Test Doctor', 'mobile' => '01055500100'];
+        \Illuminate\Support\Facades\DB::table('categories')->where('id', 90001)->update(['type' => 0]);
+
+        $this->postJson('/api/v2/customers', $customer + ['specialist' => 4])
+            ->assertUnprocessable()->assertJsonValidationErrors('category_id');
+        $this->postJson('/api/v2/customers', $customer + ['specialist' => 1, 'category_id' => 90001])
+            ->assertUnprocessable()->assertJsonValidationErrors('category_id');
+        $this->postJson('/api/v2/customers', $customer + ['specialist' => 4, 'category_id' => 99999])
+            ->assertUnprocessable()->assertJsonValidationErrors('category_id');
+        $this->postJson('/api/v2/customers', $customer + ['specialist' => 4, 'category_id' => 90001])
+            ->assertCreated()->assertJsonPath('data.category_id', 90001);
+    }
+
+    public function test_legacy_customer_creation_requires_the_same_classification(): void
+    {
+        $this->asSeller();
+        $customer = ['name' => 'Legacy Pharmacy', 'mobile' => '01055500101', 'region_id' => 90001];
+
+        $this->postJson('/api/v1/customer/store', $customer)
+            ->assertUnprocessable()->assertJsonValidationErrors('specialist');
+        $this->postJson('/api/v1/customer/store', $customer + ['specialist' => 1])
+            ->assertJson(['success' => true])->assertOk();
+        $this->assertDatabaseHas('customers', ['mobile' => '01055500101', 'specialist' => 1, 'category_id' => null]);
     }
 
     public function test_add_balance_validates_its_input(): void

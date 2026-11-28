@@ -19,6 +19,7 @@ class CustomerCreatedActiveTest extends ApiTestCase
         return $this->asSeller()->postJson('/api/v2/customers', array_merge([
             'name'   => 'صيدلية اختبار',
             'mobile' => '01000000001',
+            'specialist' => 1,
         ], $extra));
     }
 

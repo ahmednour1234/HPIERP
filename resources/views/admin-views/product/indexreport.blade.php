@@ -605,7 +605,7 @@
                                 <th>كود المنتج</th>
                                 <th>سعر البيع</th>
                                 <th>الكمية</th>
-                                <th>الإجمالي</th>
+                                <th>صافي الفاتورة</th>
                                 <th>البائع</th>
                                 <th>العميل</th>
                                 <th>المنطقة</th>
@@ -634,7 +634,7 @@
                                     <td>{{ $product['product_code'] ?: '-' }}</td>
                                     <td>{{ number_format((float) $product['selling_price'], 2) }}</td>
                                     <td>{{ number_format((float) $product['quantity']) }}</td>
-                                    <td>{{ number_format((float) $product['total_selling_price'], 2) }}</td>
+                                    <td>{{ number_format((float) $product['invoice_total'], 2) }}</td>
                                     <td>{{ $product['seller'] ?: '-' }}</td>
                                     <td>{{ $product['customer'] ?: '-' }}</td>
                                     <td>{{ $product['region'] ?: '-' }}</td>
@@ -643,13 +643,8 @@
                                     <td>{{ $product['created_at'] }}</td>
                                     <td><span class="product-report-pill {{ $status['class'] }}">{{ $status['label'] }}</span></td>
                                     <td class="none">
-                                        @if(!empty($product['img']))
-                                            {{-- صورة الفاتورة تُحفظ باسم الملف وحده داخل shop/ (كما
-                                                 تعرضها شاشة الفواتير)؛ المسار الكامل يُستعمل كما هو. --}}
-                                            @php
-                                                $imgPath = str_contains($product['img'], '/') ? $product['img'] : 'shop/' . $product['img'];
-                                            @endphp
-                                            <img src="{{ asset('public/storage/' . $imgPath) }}" alt="صورة الفاتورة"
+                                        @if ($imageUrl = \App\CPU\invoice_image_url($product['img']))
+                                            <img src="{{ $imageUrl }}" alt="صورة الفاتورة"
                                                  style="width: 50px; height: 50px; object-fit: cover; border-radius: 6px; cursor: pointer;"
                                                  loading="lazy"
                                                  onerror="this.replaceWith(Object.assign(document.createElement('span'), {className: 'text-muted', textContent: '-'}))"

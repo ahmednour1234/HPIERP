@@ -138,7 +138,11 @@ class EnforceSectionPermission
 
         $group = $this->groupFor($request);
 
-        if ($group === null || $user->canAccessGroup($group)) {
+        $allowed = $request->routeIs('admin.stock.create', 'admin.stock.store')
+            ? $user->hasAnyPermission(['stock.create', 'vehicle_stock.create'])
+            : $group === null || $user->canAccessGroup($group);
+
+        if ($allowed) {
             return $next($request);
         }
 

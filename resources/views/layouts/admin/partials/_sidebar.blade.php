@@ -232,7 +232,7 @@ body {
  
 </li>
 @endif
- @cangroup('requests')
+ @if (\App\Support\Perm::group('requests') || \App\Support\Perm::hasAny(['stock.create', 'vehicle_stock.create']))
 
 <li class="navbar-vertical-aside-has-menu {{Request::is('admin/admin/reservations_notification*')?'active':''}}">
     <a class="js-navbar-vertical-aside-menu-link nav-link nav-link-toggle" href="javascript:">
@@ -240,6 +240,7 @@ body {
         <span class="navbar-vertical-aside-mini-mode-hidden-elements text-truncate">{{ \App\CPU\translate('إدارة المخزون') }}</span>
     </a>
     <ul class="js-navbar-vertical-aside-submenu nav nav-sub">
+        @cangroup('requests')
         <li class="nav-item {{ Request::is('admin/admin/pos/reservations_notification') ? 'active' : '' }}">
             <a class="nav-link" href="{{ route('admin.pos.reservation_list_notification', ['type' => 4, 'active' => 1]) }}"
                title="{{ \App\CPU\translate('list_stock') }}">
@@ -280,6 +281,9 @@ body {
                                         <span class="text-truncate">{{\App\CPU\translate('قائمة المنتجات داخل العربيات')}}</span>
                                     </a>
                                 </li>
+        @endcangroup
+
+        @hasanypermission(['stock.create', 'vehicle_stock.create'])
                                 <li class="nav-item {{Request::is('admin/vehicle-stock/create')?'active':''}}">
                                     <a class="nav-link " href="{{route('admin.stock.create')}}"
                                        title="{{\App\CPU\translate('add_stock')}}">
@@ -287,6 +291,9 @@ body {
                                         <span class="text-truncate">{{\App\CPU\translate('إنشاء رحلة')}}</span>
                                     </a>
                                 </li>
+        @endhasanypermission
+
+        @cangroup('requests')
 
                                   <li class="nav-item {{Request::is('admin/vehicle-stock/vehicles')?'active':''}}">
                                     <a class="nav-link " href="{{route('admin.stock.vehicles')}}"
@@ -738,9 +745,10 @@ body {
                     <span class="text-truncate">{{ \App\CPU\translate('قائمة  الضرائب ') }}</span>
                 </a>
             </li>
-        </ul>
+            @endcangroup
+    </ul>
     </li>
-@endcangroup
+@endif
     
 @cangroup('storages')
 

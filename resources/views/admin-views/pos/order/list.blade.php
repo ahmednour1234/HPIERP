@@ -816,44 +816,18 @@
                                     </form>
                                 @endif
                             </td>
-   <td class="none">
-    @if (!empty($order['img']))
-        <img 
-        src="{{ asset('public/storage/shop/'.$order['img']) }}" 
-        alt="Image Description" 
-        class="pos-orders-image"
-        onclick="openOrderImage(this.src)">
-    @else
-        <span class="text-muted">-</span>
-    @endif
-</td>
-
-{{-- Per-row image modal disabled; one shared modal is rendered after the table. --}}
-{{--
-<!-- Modal -->
-<div class="modal fade none" id="imageModal{{ $order['id'] }}" tabindex="-1" role="dialog" aria-labelledby="imageModalLabel{{ $order['id'] }}" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered" role="document">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title" id="imageModalLabel{{ $order['id'] }}">Image Preview</h5>
-                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-                    <span aria-hidden="true">&times;</span>
-                </button>
-            </div>
-            <div class="modal-body text-center">
-                @if (!empty($order['img']))
-        <img 
-                    src="{{ asset('public/storage/shop/'.$order['img']) }}" 
-                    alt="Image Description" 
-                    style="max-width: 100%; height: auto;">
-    @else
-        <span class="text-muted">-</span>
-    @endif
-            </div>
-        </div>
-    </div>
-</div>
---}}
+                            <td class="none">
+                                @if ($imageUrl = \App\CPU\invoice_image_url($order->img))
+                                    <img src="{{ $imageUrl }}"
+                                         alt="{{ \App\CPU\translate('صورة الفاتورة') }}"
+                                         class="pos-orders-image"
+                                         loading="lazy"
+                                         onerror="this.replaceWith(document.createTextNode('-'))"
+                                         onclick="openOrderImage(this.src)">
+                                @else
+                                    <span class="text-muted">-</span>
+                                @endif
+                            </td>
 
                             <td class="none">
                                 <button class="btn btn-sm btn-white" target="_blank" type="button"

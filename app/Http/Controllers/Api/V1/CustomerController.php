@@ -142,12 +142,9 @@ private function managerChain($sellerId): array
 
 public function postStore(Request $request): JsonResponse
 {
+    $classification = $request->validate(\App\Http\Requests\Api\V1\StoreCustomerRequest::classificationRules());
+
     try {
-        // Validate request data
-        $request->validate([
-
-        ]);
-
         // Handle image upload if exists
         $image_name = 'def.png'; // Default image
         if ($request->hasFile('image')) {
@@ -156,10 +153,11 @@ public function postStore(Request $request): JsonResponse
 
         // Create a new customer
         $customer = new Customer();
+        $customer->local_id = 0;
         $customer->name = $request->name??'r';
         $customer->name_en = $request->name_en??'r';
         $customer->region_id = $request->region_id??'1';
-        $customer->specialist = $request->specialist??'1';
+        $customer->specialist = $classification['specialist'];
         $customer->pharmacy_name = $request->pharmacy_name??'s';
         $customer->mobile = $request->mobile??'0';
         $customer->email = $request->email??'das';
@@ -168,8 +166,7 @@ public function postStore(Request $request): JsonResponse
         $customer->zip_code = $request->zip_code??'2';
         $customer->address = $request->address??'1';
         $customer->type = $request->type??'1';
-        $customer->category_id = $request->category_id??'1';
-        $customer->save();
+        $customer->category_id = $classification['category_id'] ?? null;
 
         // Get the authenticated seller's ID
         $seller_id = auth()->user()->id; // Assuming the authenticated user is a seller
@@ -180,13 +177,16 @@ public function postStore(Request $request): JsonResponse
         // إلا بعد تحديث يدوي من الأدمن. الآن تتحدث القائمة تلقائيًا.
         $ownerIds = array_merge([$seller_id], $this->managerChain($seller_id));
 
-        foreach (array_unique($ownerIds) as $ownerId) {
-            // firstOrCreate حتى لا يتكرر الربط لو أُعيد إرسال الطلب.
-            SellerCustomer::firstOrCreate([
-                'seller_id'   => $ownerId,
-                'customer_id' => $customer->id,
-            ]);
-        }
+        \Illuminate\Support\Facades\DB::transaction(function () use ($customer, $ownerIds) {
+            $customer->save();
+
+            foreach (array_unique($ownerIds) as $ownerId) {
+                SellerCustomer::firstOrCreate(
+                    ['seller_id' => $ownerId, 'customer_id' => $customer->id],
+                    ['local_id' => 0]
+                );
+            }
+        });
 
         // Return success response
         return response()->json([

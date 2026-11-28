@@ -393,6 +393,31 @@ class PermissionsTest extends TestCase
         }
     }
 
+    public function test_a_migrated_stock_manager_can_open_and_submit_the_trip_form(): void
+    {
+        $admin = $this->admin(['stock' => 1]);
+        $this->seed(\Database\Seeders\RolesPermissionsSeeder::class);
+        $this->actingAs($admin->fresh(), 'admin');
+
+        $this->get(route('admin.stock.create'))
+            ->assertOk()
+            ->assertSee(route('admin.stock.create'));
+
+        $this->postJson(route('admin.stock.store'), [])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('seller_id');
+    }
+
+    public function test_a_read_only_stock_role_cannot_create_trips(): void
+    {
+        $admin = $this->admin();
+        $admin->roles()->attach($this->role(['stock.view', 'vehicle_stock.view'])->id);
+        $this->actingAs($admin, 'admin');
+
+        $this->get(route('admin.stock.create'))->assertForbidden();
+        $this->postJson(route('admin.stock.store'), [])->assertForbidden();
+    }
+
     private function admin(array $attributes = []): Admin
     {
         $id = (int) (DB::table('admins')->max('id') ?? 0) + 1;

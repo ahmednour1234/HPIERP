@@ -103,6 +103,18 @@ class FieldEndpointsTest extends ApiTestCase
             ->assertJsonStructure(['errors' => ['note']]);
     }
 
+    public function test_the_seller_can_see_available_leave_days_without_any_leave_requests(): void
+    {
+        $this->seller->holidays = 7;
+        $this->seller->save();
+
+        $this->asSeller()->getJson('/api/v2/hr/leaves')
+            ->assertOk()
+            ->assertJsonPath('data', [])
+            ->assertJsonPath('meta.total', 0)
+            ->assertJsonPath('available_leave_days', 7);
+    }
+
     public function test_a_visit_result_rejects_an_impossible_coordinate(): void
     {
         $this->asSeller()

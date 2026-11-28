@@ -118,6 +118,8 @@ executed_visits, created_at
 
 **باقي المسارات:** `POST /customers` · `PUT /customers` · `GET /customers/{id}` · `DELETE /customers/{id}` · `POST /customers/add-balance`
 
+عند إضافة عميل، `specialist` مطلوب لتحديد نوع الجهة (1 صيدلية، 2 مركز طبي، 3 مستشفى، 4 طبيب). عند اختيار طبيب، أرسل `category_id` من قائمة `GET /specialties`. الأنواع الأخرى تُرسل من دون تخصص طبي.
+
 ---
 
 ## 4. المنتجات والمخزون
@@ -220,7 +222,7 @@ GET /visits/results?from=&to=&region_id=&category_id=&customer_id=&limit=&offset
 | `GET /hr/courses` | الكورسات |
 | `GET /hr/requests` | طلبات الموظف |
 | `POST /hr/requests` | تقديم طلب |
-| `GET /hr/leaves` | طلبات الإجازة |
+| `GET /hr/leaves` | طلبات الإجازة ورصيد الأيام المتاحة في `available_leave_days` بجانب `data` و`meta` |
 | `POST /hr/leaves` | تقديم إجازة |
 
 **فلاتر القراءة:** `status` (0 قيد المراجعة · 1 مقبول · 2 مرفوض) · `from` · `to`

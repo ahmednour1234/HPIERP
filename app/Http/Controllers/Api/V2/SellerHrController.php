@@ -113,7 +113,11 @@ class SellerHrController extends Controller
 
     public function leaves(Request $request): JsonResponse
     {
-        return $this->ok($this->notes($request, self::TYPE_LEAVE), 'Leave requests retrieved');
+        $response = $this->ok($this->notes($request, self::TYPE_LEAVE), 'Leave requests retrieved');
+
+        return $response->setData($response->getData(true) + [
+            'available_leave_days' => max(0, (int) $request->user()->holidays),
+        ]);
     }
 
     /** تقديم طلب موظف من التطبيق. */

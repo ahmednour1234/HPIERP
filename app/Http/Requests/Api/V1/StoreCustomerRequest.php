@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Api\V1;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * The legacy endpoint called validate([]) with no rules and fell back to
@@ -25,8 +26,7 @@ class StoreCustomerRequest extends FormRequest
             'email'         => ['nullable', 'email', 'max:255'],
             'pharmacy_name' => ['nullable', 'string', 'max:5000'],
             'region_id'     => ['nullable', 'integer', 'exists:regions,id'],
-            'category_id'   => ['nullable', 'integer'],
-            'specialist'    => ['nullable', 'integer'],
+            ...self::classificationRules(),
             'state'         => ['nullable', 'string', 'max:255'],
             'city'          => ['nullable', 'string', 'max:255'],
             'zip_code'      => ['nullable', 'string', 'max:255'],
@@ -38,6 +38,17 @@ class StoreCustomerRequest extends FormRequest
             'latitude'      => ['nullable', 'numeric', 'between:-90,90'],
             'longitude'     => ['nullable', 'numeric', 'between:-180,180'],
             'image'         => ['nullable', 'image', 'max:4096'],
+        ];
+    }
+
+    public static function classificationRules(): array
+    {
+        return [
+            'specialist' => ['required', 'integer', 'in:1,2,3,4'],
+            'category_id' => [
+                'nullable', 'required_if:specialist,4', 'prohibited_unless:specialist,4',
+                'integer', Rule::exists('categories', 'id')->where('type', 0),
+            ],
         ];
     }
 

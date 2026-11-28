@@ -390,3 +390,16 @@ function storage_url($path)
 
     return asset('public/storage/' . ltrim($path, '/'));
 }
+
+function invoice_image_url(?string $path): ?string
+{
+    $path = trim((string) $path);
+    if ($path === '' || preg_match('#^(https?:)?//#i', $path)) {
+        return storage_url($path);
+    }
+
+    $path = ltrim(str_replace(chr(92), '/', $path), '/');
+    $path = preg_replace('#^(?:public/)?storage/#', '', $path);
+
+    return storage_url(str_starts_with($path, 'shop/') ? $path : 'shop/' . $path);
+}
