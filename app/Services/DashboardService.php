@@ -53,6 +53,9 @@ class DashboardService
             'visits_target' => $this->visitsTarget($sellerId, $from),
             'stock_value' => $this->stockValue($sellerId),
             'low_stock_products' => $this->lowStockCount($sellerId),
+            // رصيد الإجازات المتاح: نفس المصدر الذي يعرضه /leaves
+            // (admins.holidays)، ويقلّ عند اعتماد طلب إجازة.
+            'available_leave_days' => max(0, (int) \App\Models\Seller::where('id', $sellerId)->value('holidays')),
         ];
     }
 

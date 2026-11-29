@@ -293,6 +293,20 @@ body {
                                 </li>
         @endhasanypermission
 
+        {{-- طلبات مرتجع البضاعة المرسلة من التطبيق: الصفحة كانت موجودة بلا
+             رابط، فلا يصل إليها الأدمن ليعتمدها. --}}
+        @cangroup('stock_returns')
+                                <li class="nav-item {{Request::is('admin/stock-returns*')?'active':''}}">
+                                    <a class="nav-link " href="{{route('admin.stock-returns.index')}}"
+                                       title="طلبات مرتجع البضاعة">
+                                        <span class="tio-circle nav-indicator-icon"></span>
+                                        <span class="text-truncate">طلبات مرتجع البضاعة
+                                            <span class="badge badge-warning ml-2">{{ \App\Models\StockReturnRequest::where('status', 'pending')->count() }}</span>
+                                        </span>
+                                    </a>
+                                </li>
+        @endcangroup
+
         @cangroup('requests')
 
                                   <li class="nav-item {{Request::is('admin/vehicle-stock/vehicles')?'active':''}}">
