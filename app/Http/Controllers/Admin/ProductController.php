@@ -309,7 +309,7 @@ public function getreportProducts(Request $request)
 
     $sellers = Seller::where('role', 'seller')
         ->when(
-            !($admin && (int) ($admin->is_super ?? 0) === 1),
+            !($admin && $admin->isSuperAdmin()),
             fn ($q) => $q->whereIn(
                 'admins.id',
                 AdminSeller::where('admin_id', $adminId)->select('seller_id')

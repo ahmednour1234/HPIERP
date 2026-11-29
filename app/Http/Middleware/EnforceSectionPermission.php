@@ -27,9 +27,28 @@ class EnforceSectionPermission
      */
     private const PREFIX_MAP = [
         // ---- admin/admin/* : بادئة واحدة تخفي خمسة أقسام مختلفة ----
+        // ---- روابط تظهر في القائمة تحت قسمٍ غير قسمها ----
+        // القيمة قائمة = يكفي أي مجموعة منها. بدونها يرى الأدمن الرابط
+        // في قسمه ثم يُرفض بـ 403 عند فتحه.
+        'admin/salaries/createrating'       => ['salaries', 'hr', 'ratings'],
+        'pos/reservations_notification'     => ['requests', 'invoices'],
+        'pos/stocks'                        => ['requests', 'vehicle_stock', 'invoices'],
+        'pos/return-dispatch'               => ['requests', 'vehicle_stock', 'invoices'],
+        'pos/pos'                           => ['invoices', 'sales'],
+        'category/add-special-category'     => ['categories', 'customers'],
+        'visitors/indexresult'              => ['visits', 'reports'],
+        'stock/stock-limit'                 => ['stock', 'stock_limit', 'reports'],
+        'vehicle-stock'                     => ['vehicle_stock', 'requests'],
+        'factories'                         => ['factories', 'production'],
+        'materials'                         => ['materials', 'production'],
+        'supply_orders'                     => ['supply_orders', 'production'],
+        'shift'                             => ['shifts', 'hr'],
+        'documents'                         => ['documents', 'hr'],
+        'purchases'                         => ['purchases', 'suppliers'],
+
         'admin/salaries'          => 'salaries',
         'admin/developsellers'    => 'hr',
-        'admin/TransactionSeller' => 'deposits',
+        'admin/TransactionSeller' => ['deposits', 'invoices'],
         'admin/notifications'     => 'notifications',
         'admin/showmap'           => 'tracking',
         'admin/orders'            => 'invoices',
@@ -78,12 +97,9 @@ class EnforceSectionPermission
         'stock-returns'      => 'stock_returns',
         'handover'           => 'handover',
         'stock'              => 'stock',
-        'vehicle-stock'      => 'vehicle_stock',
 
-        'documents'          => 'documents',
         'visitors'           => 'visits',
         'attendance'         => 'attendance',
-        'shift'              => 'shifts',
         'salaries'           => 'salaries',
         'salary'             => 'salaries',
         'coursesellers'      => 'hr',
@@ -98,10 +114,6 @@ class EnforceSectionPermission
         'settings'           => 'settings',
         'business-settings'  => 'settings',
 
-        'factories'          => 'factories',
-        'materials'          => 'materials',
-        'purchases'          => 'purchases',
-        'supply_orders'      => 'supply_orders',
         'production_orders'  => 'production',
         'ordernotification'  => 'requests',
     ];
@@ -138,9 +150,12 @@ class EnforceSectionPermission
 
         $group = $this->groupFor($request);
 
+        // المجموعة قد تكون قائمة: يكفي أي واحدة منها. الرابط يظهر في
+        // القائمة الجانبية تحت قسمٍ غير قسمه الأصلي، فمن يرى الرابط
+        // يجب أن يستطيع فتحه.
         $allowed = $request->routeIs('admin.stock.create', 'admin.stock.store')
             ? $user->hasAnyPermission(['stock.create', 'vehicle_stock.create'])
-            : $group === null || $user->canAccessGroup($group);
+            : $group === null || collect((array) $group)->contains(fn ($g) => $user->canAccessGroup($g));
 
         if ($allowed) {
             return $next($request);
@@ -156,8 +171,8 @@ class EnforceSectionPermission
         abort(403, 'ليس لديك صلاحية للوصول إلى هذا القسم');
     }
 
-    /** المجموعة التي يقع تحتها هذا الرابط، أو null لما لا يُفحص. */
-    private function groupFor(Request $request): ?string
+    /** المجموعة (أو قائمة مجموعات يكفي أيٌّ منها) التي يقع تحتها هذا الرابط، أو null لما لا يُفحص. */
+    private function groupFor(Request $request): string|array|null
     {
         $path = ltrim((string) $request->path(), '/');
 

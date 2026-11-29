@@ -223,7 +223,7 @@ public function store(Request $request): RedirectResponse
         // زرّ التعديل «لا يعمل» وهو غير معروض أصلًا.
         $admin = \App\Models\Admin::find($adminId);
 
-        if ($admin && (int) ($admin->is_super ?? 0) === 1) {
+        if ($admin && $admin->isSuperAdmin()) {
             return \App\Models\Seller::where('role', 'seller')
                 ->pluck('id')
                 ->map(fn ($v) => (int) $v)
@@ -392,7 +392,7 @@ public function prices(Request $request, $id): View|Factory|Application|Redirect
     {
         $admin = Auth::guard('admin')->user();
 
-        if ($admin && (int) ($admin->is_super ?? 0) === 1) {
+        if ($admin && $admin->isSuperAdmin()) {
             return null;
         }
 

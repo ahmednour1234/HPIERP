@@ -70,11 +70,11 @@ class RolesPermissionsSeeder extends Seeder
         $presets = [
             'accountant' => [
                 'label'  => 'محاسب',
-                'groups' => ['dashboard', 'invoices', 'accounts', 'installments', 'reports', 'customers'],
+                'groups' => ['dashboard', 'invoices', 'accounts', 'installments', 'reports', 'customers', 'deposits', 'handover'],
             ],
             'store-keeper' => [
                 'label'  => 'أمين مخزن',
-                'groups' => ['dashboard', 'stock', 'stock_limit', 'stores', 'storages', 'products', 'vehicle_stock', 'requests'],
+                'groups' => ['dashboard', 'stock', 'stock_limit', 'stores', 'storages', 'products', 'vehicle_stock', 'requests', 'stock_returns', 'handover'],
             ],
             'sales-manager' => [
                 'label'  => 'مدير مبيعات',

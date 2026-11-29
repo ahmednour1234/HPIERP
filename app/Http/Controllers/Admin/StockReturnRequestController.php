@@ -111,7 +111,7 @@ class StockReturnRequestController extends Controller
     {
         $admin = Auth::guard('admin')->user();
 
-        if ($admin && $admin->is_super) {
+        if ($admin && $admin->isSuperAdmin()) {
             return StockReturnRequest::distinct()->pluck('seller_id');
         }
 

@@ -51,6 +51,22 @@ trait HasRoles
      * صلاحية النظام الكاملة تُغني عن كل ما عداها، وكذلك العمود is_super
      * الذي ما زال يميّز المالك في البيانات القائمة.
      */
+    /**
+     * مدير عام: العمود القديم is_super، أو دور يحمل system.super.
+     *
+     * الشاشات التي تقرّر «يرى كل المناديب» كانت تقرأ العمود وحده، فحساب
+     * admin (رقم 100) — ودوره super-admin والعمود عنده صفر — كان يُعامل
+     * كمشرف عادي ويرى مناديبه المربوطين فقط.
+     */
+    public function isSuperAdmin(): bool
+    {
+        if ($this->is_super) {
+            return true;
+        }
+
+        return isset($this->permissionNames()[Permissions::SUPER]);
+    }
+
     public function hasPermission(string $permission): bool
     {
         if ($this->is_super) {

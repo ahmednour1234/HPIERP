@@ -54,7 +54,7 @@ class DocumentController extends Controller
 
         $sellers = Seller::where('role', 'seller');
 
-        if (!$admin->is_super) {
+        if (!$admin->isSuperAdmin()) {
             $sellers->whereIn(
                 'id',
                 AdminSeller::where('admin_id', $admin->id)->pluck('seller_id')

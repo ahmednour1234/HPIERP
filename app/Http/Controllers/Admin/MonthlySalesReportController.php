@@ -183,7 +183,7 @@ class MonthlySalesReportController extends Controller
         // إلى أحد فيها، فتخرج قائمته فارغة: أعمدة المنتجات تُبنى من
         // حركة هؤلاء المناديب، فلا منتج يُعرض وتصير كل الصفوف أصفارًا
         // في شهرٍ فيه مئات الفواتير.
-        if ($admin && (int) ($admin->is_super ?? 0) === 1) {
+        if ($admin && $admin->isSuperAdmin()) {
             $ids = \App\Models\Seller::where('role', 'seller')->pluck('id')->all();
         } else {
             $ids = AdminSeller::where('admin_id', $adminId)->pluck('seller_id')->all();

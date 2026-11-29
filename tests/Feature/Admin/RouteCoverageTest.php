@@ -48,8 +48,10 @@ class RouteCoverageTest extends TestCase
 
             // البادئة تشير إلى مجموعة غير موجودة في السجل: الصلاحية لن
             // تُزرع أبدًا، فلا أحد يملكها ويُحجب الجميع.
-            if (!in_array($group, $groups, true)) {
-                $unknownGroup[$uri] = $group;
+            // القيمة قد تكون قائمة مجموعات يكفي أيٌّ منها: كلها يجب أن تكون مسجَّلة.
+            $missing = array_values(array_diff((array) $group, $groups));
+            if ($missing) {
+                $unknownGroup[$uri] = $missing;
             }
         }
 

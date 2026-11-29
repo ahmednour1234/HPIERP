@@ -834,6 +834,7 @@ body {
 
     <ul class="js-navbar-vertical-aside-submenu nav nav-sub collapse {{ Request::is('admin/factories*')||Request::is('admin/materials*')||Request::is('admin/purchases*')||Request::is('admin/supply_orders*') || Request::is('admin/production_orders*') ? 'show' : '' }}" id="salesDropdownContent">
                                  
+                        @cangroup('products')
                         <li class="navbar-vertical-aside-has-menu {{Request::is('admin/product*')?'active':''}}">
                             <a class="js-navbar-vertical-aside-menu-link nav-link nav-link-toggle" href="javascript:"
                             >
@@ -875,6 +876,7 @@ body {
                                 </li>
                             </ul>
                         </li>
+                        @endcangroup
 
 <li class="navbar-vertical-aside-has-menu {{ Request::is('admin/factories*')||Request::is('admin/materials*')||Request::is('admin/purchases*')||Request::is('admin/supply_orders*')|| Request::is('admin/production_orders*') ? 'active' : '' }}">
     <a class="js-navbar-vertical-aside-menu-link nav-link nav-link-toggle" href="javascript:" data-bs-toggle="collapse" data-bs-target="#salesDropdownContent" aria-expanded="{{ Request::is('admin/factories*') ? 'true' : 'false' }}">
@@ -1004,6 +1006,7 @@ body {
                         </li>
                         @endif
                         <!-- Customer Pages -->
+                        @cangroup('documents')
                         <li class="navbar-vertical-aside-has-menu {{Request::is('admin/documents*')?'active':''}}">
                             <a class="js-navbar-vertical-aside-menu-link nav-link nav-link-toggle" href="javascript:"
                             >
@@ -1030,6 +1033,7 @@ body {
 
                             </ul>
                         </li>
+                        @endcangroup
     @cangroup('suppliers')
               <li class="navbar-vertical-aside-has-menu {{Request::is('admin/supplier*')?'active':''}}">
                             <a class="js-navbar-vertical-aside-menu-link nav-link nav-link-toggle" href="javascript:"

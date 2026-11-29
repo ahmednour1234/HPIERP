@@ -15,9 +15,22 @@ class DevelopSellerController extends Controller
     // Display a listing of DevelopSeller records
    public function index(Request $request,$type)
 {
-    $adminId = Auth::guard('admin')->id(); // Get the authenticated admin's ID
-    $query = DevelopSeller::with(['admins', 'sellers'])->where('type',$type)
-                ->where('admin_id', $adminId);
+    $admin   = Auth::guard('admin')->user();
+    $adminId = (int) optional($admin)->id;
+
+    // التطبيق يسند الطلب لأول مدير في admin_sellers فقط، فقصر القائمة
+    // على admin_id كان يخفي طلبات المندوب عن بقية مديريه (والسوبر أدمن).
+    // يرى الأدمن طلبات كل مناديبه، وما أُسند إليه هو مباشرة.
+    $query = DevelopSeller::with(['admins', 'sellers'])
+        ->where('type', $type)
+        ->when(!optional($admin)->isSuperAdmin(),
+            function ($q) use ($adminId) {
+                $sellerIds = \App\Models\AdminSeller::where('admin_id', $adminId)->pluck('seller_id');
+                $q->where(fn ($w) => $w->whereIn('seller_id', $sellerIds)->orWhere('admin_id', $adminId));
+            })
+        // المعلّق أولًا ثم الأحدث.
+        ->orderBy('active')
+        ->latest('id');
     // Initialize search term
     $searchTerm = $request->input('search', '');
 

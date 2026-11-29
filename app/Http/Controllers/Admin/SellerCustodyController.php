@@ -102,7 +102,7 @@ class SellerCustodyController extends Controller
     {
         $admin = Auth::guard('admin')->user();
 
-        if ($admin && $admin->is_super) {
+        if ($admin && $admin->isSuperAdmin()) {
             return Seller::where('role', 'seller')->pluck('id');
         }
 

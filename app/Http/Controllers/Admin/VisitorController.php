@@ -610,7 +610,7 @@ $adminId = $admin?->id;
 // كان الشرط على role، و'admin' هي قيمته لكل موظف إداري لا للمشرف
 // العام وحده، فمن أُسند إليه خمسة مناديب كان يرى العشرة جميعًا.
 // بقية اللوحة تقرأ is_super، وهذا الموضع كان يخالفها.
-$isSuper = $admin && $admin->is_super;
+$isSuper = $admin && $admin->isSuperAdmin();
 
 // IDs البائعين المسموحين
 $allowedSellerIds = $isSuper
@@ -741,7 +741,7 @@ public function exportResult(Request $request)
     $adminId = $admin?->id;
     // is_super وحده، كما في بقية اللوحة: التصدير يجب أن يحمل ما
     // تعرضه الشاشة لا أكثر.
-    $isSuper = $admin && $admin->is_super;
+    $isSuper = $admin && $admin->isSuperAdmin();
 
     $allowedSellerIds = $isSuper
         ? Seller::where('role', 'seller')->pluck('id')->all()
