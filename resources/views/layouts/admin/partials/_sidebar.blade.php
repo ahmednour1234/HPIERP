@@ -1179,23 +1179,6 @@ body {
                             </ul>
                         </li>
                             @endif
-                        <li class="navbar-vertical-aside-has-menu {{Request::is('admin/business-settings*')?'active':''}}">
-                            <a class="js-navbar-vertical-aside-menu-link nav-link nav-link-toggle" href="javascript:">
-                                <i class="tio-settings nav-icon"></i>
-                                <span class="navbar-vertical-aside-mini-mode-hidden-elements text-truncate">{{\App\CPU\translate('الاعدادات')}}</span>
-                            </a>
-                            <ul class="js-navbar-vertical-aside-submenu nav nav-sub {{Request::is('admin/business-settings*')?'d-block':''}}">
-                                <li class="nav-item {{Request::is('admin/business-settings/shop-setup')?'active':''}}">
-                                    <a class="nav-link " href="{{route('admin.business-settings.shop-setup')}}"
-                                    >
-                                        <span class="tio-circle nav-indicator-icon"></span>
-                                        <span
-                                            class="text-truncate">{{\App\CPU\translate('shop_setup')}}</span>
-                                    </a>
-                                </li>
-                                
-                            </ul>
-                        </li>
                                                     @cangroup('stores')
 
                         <li class="navbar-vertical-aside-has-menu {{Request::is('admin/store*')?'active':''}}">

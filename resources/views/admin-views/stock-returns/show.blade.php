@@ -1,110 +1,180 @@
 {{-- resources/views/admin-views/stock-returns/show.blade.php --}}
 @extends('layouts.admin.app')
 
-@section('title', 'مراجعة طلب إرجاع')
+@section('title', 'مراجعة طلب إرجاع #' . $returnRequest->id)
+
+@push('css_or_js')
+    @include('admin-views.stock-returns._styles')
+@endpush
+
+@php
+    $sellerName = trim(optional($returnRequest->seller)->f_name . ' ' . optional($returnRequest->seller)->l_name);
+    $status = [
+        'pending'  => ['بانتظار الموافقة', 'pending',  'tio-time'],
+        'approved' => ['تمت الموافقة',     'approved', 'tio-checkmark-circle'],
+        'rejected' => ['مرفوض',            'rejected', 'tio-clear-circle'],
+    ][$returnRequest->status] ?? ['غير معروف', 'pending', 'tio-help'];
+    $totalQty = $returnRequest->items->sum('quantity');
+    $reviewer = optional($returnRequest->reviewer);
+@endphp
 
 @section('content')
-<div class="container my-5 pt-5" style="padding-right:180px;">
-  <div class="row justify-content-center">
-    <div class="col-md-9">
-      <div class="card shadow-sm">
-        <div class="card-header bg-primary text-white">
-          <h5 class="mb-0">طلب إرجاع #{{ $returnRequest->id }}</h5>
+<div class="content container-fluid sr-page">
+    <div class="sr-shell">
+
+        {{-- الرأس: رقم الطلب وحالته --}}
+        <div class="sr-hero">
+            <div>
+                <h1>
+                    <span class="sr-icon"><i class="tio-undo"></i></span>
+                    طلب إرجاع بضاعة #{{ $returnRequest->id }}
+                </h1>
+                <p>{{ $sellerName ?: 'مندوب غير معروف' }} · {{ optional($returnRequest->created_at)->format('Y-m-d H:i') }}</p>
+            </div>
+            <div class="d-flex align-items-center flex-wrap" style="gap:.6rem;">
+                <span class="sr-pill sr-pill--{{ $status[1] }}"><i class="{{ $status[2] }}"></i> {{ $status[0] }}</span>
+                <a href="{{ route('admin.stock-returns.index') }}" class="sr-btn sr-btn--hero">
+                    <i class="tio-arrow-forward"></i> العودة للقائمة
+                </a>
+            </div>
         </div>
 
-        <div class="card-body">
-          <dl class="row">
-            <dt class="col-sm-3">المندوب</dt>
-            <dd class="col-sm-9">
-              {{ trim(optional($returnRequest->seller)->f_name . ' ' . optional($returnRequest->seller)->l_name) }}
-            </dd>
-
-            <dt class="col-sm-3">الحالة</dt>
-            <dd class="col-sm-9">
-              @if($returnRequest->status === 'pending')
-                <span class="badge bg-warning text-dark">بانتظار الموافقة</span>
-              @elseif($returnRequest->status === 'approved')
-                <span class="badge bg-success">تمت الموافقة</span>
-              @else
-                <span class="badge bg-danger">مرفوض</span>
-              @endif
-            </dd>
-
-            <dt class="col-sm-3">تاريخ الطلب</dt>
-            <dd class="col-sm-9">{{ optional($returnRequest->created_at)->format('Y-m-d H:i') }}</dd>
-
-            <dt class="col-sm-3">ملاحظة المندوب</dt>
-            <dd class="col-sm-9">{{ $returnRequest->note ?: '—' }}</dd>
-
-            @if($returnRequest->reviewed_at)
-              <dt class="col-sm-3">تاريخ المراجعة</dt>
-              <dd class="col-sm-9">{{ $returnRequest->reviewed_at->format('Y-m-d H:i') }}</dd>
-
-              <dt class="col-sm-3">ملاحظة الأدمن</dt>
-              <dd class="col-sm-9">{{ $returnRequest->admin_note ?: '—' }}</dd>
-            @endif
-          </dl>
-
-          <h6 class="fw-semibold mt-4 mb-3">الأصناف المطلوب إرجاعها</h6>
-          <table class="table table-bordered">
-            <thead class="thead-light">
-              <tr>
-                <th>المنتج</th>
-                <th>كود المنتج</th>
-                <th>الكمية</th>
-              </tr>
-            </thead>
-            <tbody>
-              @foreach($returnRequest->items as $item)
-                <tr>
-                  <td>{{ optional($item->product)->name ?: '#' . $item->product_id }}</td>
-                  <td>{{ optional($item->product)->product_code ?: '—' }}</td>
-                  <td>{{ $item->quantity }}</td>
-                </tr>
-              @endforeach
-            </tbody>
-          </table>
-
-          @if($returnRequest->status === 'pending')
-            <div class="alert alert-info">
-              الاعتماد ينقل هذه الكميات من عربية المندوب إلى المخزن. الرفض لا يغيّر المخزون.
+        {{-- أرقام سريعة --}}
+        <div class="sr-stats">
+            <div class="sr-card sr-stat">
+                <small>عدد الأصناف</small>
+                <strong>{{ $returnRequest->items->count() }}</strong>
             </div>
-
-            <div class="row g-3">
-              <div class="col-md-6">
-                <form action="{{ route('admin.stock-returns.approve', $returnRequest->id) }}" method="POST">
-                  @csrf
-                  <label class="form-label">ملاحظة (اختيارية)</label>
-                  <textarea name="admin_note" class="form-control mb-2" rows="2"></textarea>
-                  <button type="submit" class="btn btn-success w-100"
-                          onclick="return confirm('اعتماد الطلب ونقل الكميات إلى المخزن؟')">
-                    اعتماد
-                  </button>
-                </form>
-              </div>
-
-              <div class="col-md-6">
-                <form action="{{ route('admin.stock-returns.reject', $returnRequest->id) }}" method="POST">
-                  @csrf
-                  <label class="form-label">سبب الرفض <span class="text-danger">*</span></label>
-                  <textarea name="admin_note"
-                            class="form-control mb-2 @error('admin_note') is-invalid @enderror"
-                            rows="2" required></textarea>
-                  @error('admin_note')
-                    <div class="invalid-feedback d-block">{{ $message }}</div>
-                  @enderror
-                  <button type="submit" class="btn btn-danger w-100">رفض</button>
-                </form>
-              </div>
+            <div class="sr-card sr-stat">
+                <small>إجمالي الوحدات</small>
+                <strong>{{ number_format($totalQty) }}</strong>
             </div>
-          @endif
-
-          <a href="{{ route('admin.stock-returns.index') }}" class="btn btn-outline-secondary mt-4">
-            العودة للقائمة
-          </a>
+            <div class="sr-card sr-stat sr-stat--{{ $status[1] }}">
+                <small>الحالة</small>
+                <strong style="font-size:1.15rem;">{{ $status[0] }}</strong>
+            </div>
         </div>
-      </div>
+
+        {{-- بيانات الطلب --}}
+        <div class="sr-card">
+            <div class="sr-card-head"><h2><i class="tio-info-outlined"></i> بيانات الطلب</h2></div>
+            <div class="sr-card-body">
+                <div class="sr-meta">
+                    <div class="sr-meta-item">
+                        <small>المندوب</small>
+                        <span class="sr-seller">
+                            <span class="sr-avatar">{{ mb_substr($sellerName ?: '?', 0, 1) }}</span>
+                            {{ $sellerName ?: '—' }}
+                        </span>
+                    </div>
+                    <div class="sr-meta-item">
+                        <small>تاريخ الطلب</small>
+                        <span>{{ optional($returnRequest->created_at)->format('Y-m-d H:i') }}</span>
+                    </div>
+                    @if($returnRequest->reviewed_at)
+                        <div class="sr-meta-item">
+                            <small>تاريخ المراجعة</small>
+                            <span>{{ $returnRequest->reviewed_at->format('Y-m-d H:i') }}</span>
+                        </div>
+                        <div class="sr-meta-item">
+                            <small>راجعه</small>
+                            <span>{{ trim($reviewer->f_name . ' ' . $reviewer->l_name) ?: '—' }}</span>
+                        </div>
+                    @endif
+                </div>
+
+                <div class="sr-note">
+                    <small>ملاحظة المندوب</small>
+                    {{ $returnRequest->note ?: 'لا توجد ملاحظة.' }}
+                </div>
+
+                @if($returnRequest->reviewed_at && $returnRequest->admin_note)
+                    <div class="sr-note sr-note--admin">
+                        <small>ملاحظة الأدمن</small>
+                        {{ $returnRequest->admin_note }}
+                    </div>
+                @endif
+            </div>
+        </div>
+
+        {{-- الأصناف --}}
+        <div class="sr-card">
+            <div class="sr-card-head">
+                <h2><i class="tio-shopping-basket-outlined"></i> الأصناف المطلوب إرجاعها</h2>
+                <span class="sr-pill sr-pill--approved" style="background:#e0e7ff;color:#3730a3;">{{ number_format($totalQty) }} وحدة</span>
+            </div>
+            <div class="sr-table-wrap">
+                <table class="sr-table">
+                    <thead>
+                        <tr>
+                            <th style="width:60px;">#</th>
+                            <th>المنتج</th>
+                            <th>كود المنتج</th>
+                            <th style="width:140px;">الكمية</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($returnRequest->items as $i => $item)
+                            <tr>
+                                <td class="text-muted">{{ $i + 1 }}</td>
+                                <td class="font-weight-bold">{{ optional($item->product)->name ?: '#' . $item->product_id }}</td>
+                                <td class="sr-code">{{ optional($item->product)->product_code ?: '—' }}</td>
+                                <td><span class="sr-qty">{{ number_format($item->quantity) }}</span></td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="3">الإجمالي</td>
+                            <td><span class="sr-qty">{{ number_format($totalQty) }}</span></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+
+        {{-- القرار: يظهر للطلبات المعلّقة فقط --}}
+        @if($returnRequest->status === 'pending')
+            <div class="sr-card">
+                <div class="sr-card-head"><h2><i class="tio-checkmark-circle-outlined"></i> اتخاذ القرار</h2></div>
+                <div class="sr-card-body">
+                    <div class="sr-info">
+                        <i class="tio-info"></i>
+                        <span>الاعتماد ينقل هذه الكميات من عربية المندوب إلى المخزن. الرفض لا يغيّر المخزون.</span>
+                    </div>
+
+                    <div class="sr-actions">
+                        <form class="sr-action sr-action--approve"
+                              action="{{ route('admin.stock-returns.approve', $returnRequest->id) }}" method="POST">
+                            @csrf
+                            <label for="approve-note">ملاحظة (اختيارية)</label>
+                            <textarea id="approve-note" name="admin_note" class="form-control mb-3" rows="3"
+                                      placeholder="مثال: تم الاستلام في المخزن الرئيسي"></textarea>
+                            <button type="submit" class="sr-btn sr-btn--approve"
+                                    onclick="return confirm('اعتماد الطلب ونقل الكميات إلى المخزن؟')">
+                                <i class="tio-done"></i> اعتماد ونقل للمخزن
+                            </button>
+                        </form>
+
+                        <form class="sr-action sr-action--reject"
+                              action="{{ route('admin.stock-returns.reject', $returnRequest->id) }}" method="POST">
+                            @csrf
+                            <label for="reject-note">سبب الرفض <span class="text-danger">*</span></label>
+                            <textarea id="reject-note" name="admin_note" rows="3" required
+                                      class="form-control mb-3 @error('admin_note') is-invalid @enderror"
+                                      placeholder="اكتب سبب الرفض ليظهر للمندوب"></textarea>
+                            @error('admin_note')
+                                <div class="invalid-feedback d-block mb-2">{{ $message }}</div>
+                            @enderror
+                            <button type="submit" class="sr-btn sr-btn--reject">
+                                <i class="tio-clear"></i> رفض الطلب
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        @endif
+
     </div>
-  </div>
 </div>
 @endsection
