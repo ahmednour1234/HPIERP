@@ -242,6 +242,10 @@
                                         <div class="flex-grow-1">
                                             {{-- كل العملاء محمَّلون: البحث يجري داخل
                                                  القائمة لا بطلبٍ لكل حرف. --}}
+                                            {{-- بحث مستقل عن أي مكتبة: يفلتر خيارات القائمة بالاسم أو الموبايل. --}}
+                                            <input type="search" id="customer_search" class="form-control mb-2"
+                                                   autocomplete="off"
+                                                   placeholder="{{ \App\CPU\translate('ابحث عن عميل بالاسم أو رقم الموبايل') }}">
                                             <select id='customer' name="customer_id"
                                                     class="form-control js-customer-picker" onchange="customer_change(this.value);">
                                                 <option value="">{{\App\CPU\translate('--اختار عميل--')}}</option>
@@ -882,6 +886,33 @@ console.log(type);
     $('.js-select2-custom').each(function () {
         var select2 = $.HSCore.components.HSSelect2.init($(this));
     });
+
+    // خانة بحث العملاء: تخفي ما لا يطابق، وتختار المطابق الوحيد مباشرة.
+    (function () {
+        var input = document.getElementById('customer_search');
+        var select = document.getElementById('customer');
+        if (!input || !select) return;
+        var norm = function (t) {
+            return (t || '').toLowerCase()
+                .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
+        };
+        input.addEventListener('input', function () {
+            var q = norm(input.value), shown = [];
+            Array.prototype.forEach.call(select.options, function (o) {
+                var keep = !o.value || !q || norm(o.text).indexOf(q) !== -1;
+                o.hidden = !keep;
+                o.disabled = !keep;
+                if (keep && o.value) shown.push(o);
+            });
+            select.size = q ? Math.min(Math.max(shown.length + 1, 2), 8) : 0;
+            if (q && shown.length === 1 && select.value !== shown[0].value) {
+                select.value = shown[0].value;
+                customer_change(select.value);
+            }
+            if (window.jQuery) jQuery(select).trigger('change.select2');
+        });
+        select.addEventListener('change', function () { select.size = 0; });
+    })();
 
     // بحثٌ محلي: الخيارات كلها في الصفحة، فلا حاجة لطلبٍ لكل حرف.
     $('.js-customer-picker').select2({
