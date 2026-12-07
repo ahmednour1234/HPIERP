@@ -616,8 +616,9 @@
                         <th colspan="2">المبيعات (خلال الشهر)</th>
                         <th colspan="2">محصل من مبيعات الشهر</th>
                         <th colspan="2">محصل من المرحل (الأشهر السابقة)</th>
-                        <th colspan="2" class="ms-grand">إجمالي التحصيلات</th>
+                        <th colspan="2" class="ms-grand">إجمالي التحصيلات (صافي)</th>
                         <th colspan="2">الفرق (مبيعات − تحصيلات)</th>
+                        <th rowspan="2">منه رد تحصيل<br><small>(مطروح من التحصيلات)</small></th>
                     </tr>
                     <tr>
                         @for($i = 0; $i < 5; $i++)
@@ -638,6 +639,7 @@
                                 <td @class(['ms-grand' => $k === 'total'])>{{ number_format($row[$k]['qty'], 0) }}</td>
                                 <td @class(['ms-grand' => $k === 'total'])>{{ number_format($row[$k]['amount'], 2) }}</td>
                             @endforeach
+                            <td>{{ number_format($row['reversed']['amount'], 2) }}</td>
                         </tr>
                     @endforeach
                     <tr>
@@ -647,6 +649,7 @@
                             <td><strong>{{ number_format($grand[$k]['qty'] ?? 0, 0) }}</strong></td>
                             <td><strong>{{ number_format($grand[$k]['amount'] ?? 0, 2) }}</strong></td>
                         @endforeach
+                        <td><strong>{{ number_format(collect($collections)->sum(fn ($r) => $r['reversed']['amount']), 2) }}</strong></td>
                     </tr>
                 </tbody>
             </table>

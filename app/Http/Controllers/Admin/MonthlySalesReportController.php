@@ -119,6 +119,11 @@ class MonthlySalesReportController extends Controller
                 ->toArray(),
         ];
 
+        // تحصيل التطبيق وزر «تحصيل» على الويب يُسجَّلان قيدَ Receivable لا
+        // قسطًا، فلم يكن التقرير يراهما: تحصيل آجل الأشهر السابقة كله كان
+        // يظهر صفرًا. يُضاف هنا صافيًا بعد رد التحصيل، والرد يُحفظ منفصلًا.
+        $this->loadReceivables($sellerIds, $start, $end);
+
         // القسم المعروض: الكل أو المخزون وحده أو المبيعات وحدها. الجانب
         // غير المطلوب لا يُحسب أصلًا بدل أن يُحسب ثم يُخفى.
         // الأقسام المعروضة: أي مجموعة من المخزون والمبيعات والتحصيلات.
@@ -251,7 +256,27 @@ class MonthlySalesReportController extends Controller
             ->filter()
             ->values();
 
-        return Product::whereIn('id', $movedIds)->orderBy('name')->get(['id', 'name', 'name_en']);
+        // أصناف فواتير قديمة حُصِّل عليها خلال الشهر: لم تتحرك هذا الشهر
+        // لكن تحصيلها يدخله، فبدونها يسقط من جدول التحصيلات.
+        $collectedOrders = DB::table('transections')
+            ->where('tran_type', 'Receivable')
+            ->whereBetween('date', [$start->toDateString(), $end->toDateString()])
+            ->whereIn('order_id', Order::where('type', 4)->whereIn('owner_id', $sellerIds)->select('id'))
+            ->select('order_id')
+            ->union(
+                Installment::whereBetween('created_at', [$start, $end])
+                    ->whereIn('order_id', Order::where('type', 4)->whereIn('owner_id', $sellerIds)->select('id'))
+                    ->select('order_id')
+            );
+
+        $collectedIds = DB::table('order_details')
+            ->whereIn('order_id', $collectedOrders)
+            ->distinct()
+            ->pluck('product_id')
+            ->filter();
+
+        return Product::whereIn('id', $movedIds->merge($collectedIds)->unique()->values())
+            ->orderBy('name')->get(['id', 'name', 'name_en']);
     }
 
     /**
@@ -464,7 +489,7 @@ class MonthlySalesReportController extends Controller
             $total = (float) $order->order_amount;
             $paid  = (float) $order->transaction_reference;
             $viaInstallment = (float) ($paidThisMonth[$order->id] ?? 0);
-            $cash = max(0.0, $paid - $viaInstallment);
+            $cash = $this->paidAtSale($order);
             $remaining = max(0.0, $total - $paid);
             $basis = $this->lineBasis($order);
 
@@ -562,6 +587,65 @@ class MonthlySalesReportController extends Controller
     }
 
     /**
+     * قيود Receivable على فواتير المناديب المعروضين.
+     *
+     * - paidThisMonth: يُضاف إليه صافي قيود الشهر (تحصيل − رد) لكل فاتورة.
+     * - reversedThisMonth: رد التحصيل خلال الشهر، لعرضه منفصلًا.
+     * - receivedEver: كل ما حُصِّل بقيد على الفاتورة منذ إنشائها، لفصل
+     *   المدفوع عند البيع عن التحصيل اللاحق في فواتير الشهر.
+     */
+    private function loadReceivables(array $sellerIds, Carbon $start, Carbon $end): void
+    {
+        $orders = Order::where('type', 4)->whereIn('owner_id', $sellerIds)->select('id');
+
+        $month = DB::table('transections')
+            ->where('tran_type', 'Receivable')
+            ->whereIn('order_id', $orders)
+            ->whereBetween('date', [$start->toDateString(), $end->toDateString()])
+            ->selectRaw('order_id,
+                SUM(CASE WHEN credit = 1 AND debit = 0 THEN 0 ELSE amount END) as received,
+                SUM(CASE WHEN credit = 1 AND debit = 0 THEN amount ELSE 0 END) as reversed')
+            ->groupBy('order_id')
+            ->get();
+
+        $paid = $this->cache['paidThisMonth']->toArray();
+        $reversed = [];
+        foreach ($month as $row) {
+            $paid[$row->order_id] = (float) ($paid[$row->order_id] ?? 0)
+                + (float) $row->received - (float) $row->reversed;
+            if ((float) $row->reversed > 0) {
+                $reversed[$row->order_id] = (float) $row->reversed;
+            }
+        }
+        $this->cache['paidThisMonth'] = collect($paid);
+        $this->cache['reversedThisMonth'] = $reversed;
+
+        $monthIds = $this->cache['monthOrders']->pluck('id')->all();
+        $this->cache['receivedEver'] = empty($monthIds) ? [] : DB::table('transections')
+            ->where('tran_type', 'Receivable')
+            ->whereIn('order_id', $monthIds)
+            ->selectRaw('order_id, SUM(CASE WHEN credit = 1 AND debit = 0 THEN 0 ELSE amount END) as received')
+            ->groupBy('order_id')
+            ->pluck('received', 'order_id')
+            ->map(fn ($v) => (float) $v)
+            ->all();
+        $this->cache['installmentsEver'] = empty($monthIds) ? [] : Installment::whereIn('order_id', $monthIds)
+            ->selectRaw('order_id, SUM(total_price) as paid')
+            ->groupBy('order_id')
+            ->pluck('paid', 'order_id')
+            ->map(fn ($v) => (float) $v)
+            ->all();
+    }
+
+    /** المدفوع عند البيع: ما على الفاتورة ناقص كل تحصيلٍ لاحق عليها. */
+    private function paidAtSale($order): float
+    {
+        $later = ($this->cache['receivedEver'][$order->id] ?? 0) + ($this->cache['installmentsEver'][$order->id] ?? 0);
+
+        return max(0.0, (float) $order->transaction_reference - $later);
+    }
+
+    /**
      * مصفوفة التحصيلات: لكل منتج ولكل منطقة ما حُصِّل خلال الشهر.
      *
      * التحصيل = المقبوض من فواتير الشهر (نقدي + آجل حُصِّل)
@@ -582,7 +666,7 @@ class MonthlySalesReportController extends Controller
             if ($basis <= 0) {
                 return;
             }
-            $fraction = $bucket === 'sold' ? 1.0 : ($total > 0 ? min($collected / $total, 1.0) : 0.0);
+            $fraction = $bucket === 'sold' ? 1.0 : ($total > 0 ? max(min($collected / $total, 1.0), -1.0) : 0.0);
             $money    = $bucket === 'sold' ? $total : $collected;
 
             foreach ($order->details as $d) {
@@ -598,16 +682,28 @@ class MonthlySalesReportController extends Controller
 
         $regionOf = fn ($order) => (int) (optional($order->customer)->region_id ?? 0) ?: null;
 
+        $reversedThisMonth = $this->cache['reversedThisMonth'] ?? [];
+
         foreach ($this->cache['monthOrders'] as $order) {
             $rid = $regionOf($order);
             $add($order, $rid, 'sold', 0);
-            $add($order, $rid, 'month', (float) $order->transaction_reference);
+            $collected = $this->paidAtSale($order) + (float) ($paidThisMonth[$order->id] ?? 0);
+            if ($collected != 0) {
+                $add($order, $rid, 'month', $collected);
+            }
+            if (!empty($reversedThisMonth[$order->id])) {
+                $add($order, $rid, 'reversed', $reversedThisMonth[$order->id]);
+            }
         }
 
         foreach ($this->cache['priorOrders'] as $order) {
+            $rid = $regionOf($order);
             $paidNow = (float) ($paidThisMonth[$order->id] ?? 0);
-            if ($paidNow > 0) {
-                $add($order, $regionOf($order), 'prior', $paidNow);
+            if ($paidNow != 0) {
+                $add($order, $rid, 'prior', $paidNow);
+            }
+            if (!empty($reversedThisMonth[$order->id])) {
+                $add($order, $rid, 'reversed', $reversedThisMonth[$order->id]);
             }
         }
 
@@ -626,6 +722,7 @@ class MonthlySalesReportController extends Controller
             $row['sold']  = $cell($pid, 'all', 'sold');
             $row['month'] = $cell($pid, 'all', 'month');
             $row['prior'] = $cell($pid, 'all', 'prior');
+            $row['reversed'] = $cell($pid, 'all', 'reversed');
             $row['total'] = $sum($row['month'], $row['prior']);
             $row['diff']  = [
                 'qty'    => $row['sold']['qty'] - $row['total']['qty'],
@@ -750,14 +847,15 @@ class MonthlySalesReportController extends Controller
                 'المبيعات - عبوات', 'المبيعات - مبلغ',
                 'محصل من مبيعات الشهر - عبوات', 'محصل من مبيعات الشهر - مبلغ',
                 'محصل من المرحل (الأشهر السابقة) - عبوات', 'محصل من المرحل (الأشهر السابقة) - مبلغ',
-                'إجمالي التحصيلات - عبوات', 'إجمالي التحصيلات - مبلغ',
-                'الفرق - عبوات', 'الفرق - مبلغ']);
+                'إجمالي التحصيلات (صافي) - عبوات', 'إجمالي التحصيلات (صافي) - مبلغ',
+                'الفرق - عبوات', 'الفرق - مبلغ', 'منه رد تحصيل - مبلغ']);
             foreach ($data['collections'] as $row) {
                 $line = ['', $row['product']->name];
                 foreach (['sold', 'month', 'prior', 'total', 'diff'] as $k) {
                     $line[] = round($row[$k]['qty'], 2);
                     $line[] = round($row[$k]['amount'], 2);
                 }
+                $line[] = round($row['reversed']['amount'], 2);
                 fputcsv($out, $line);
             }
 
