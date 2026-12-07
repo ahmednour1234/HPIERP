@@ -266,7 +266,7 @@
                                                 .pos-cpick{position:relative}
                                                 .pos-cpick-btn{display:flex;justify-content:space-between;align-items:center;text-align:right;cursor:pointer;background:#fff}
                                                 .pos-cpick-btn span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-                                                .pos-cpick-panel{position:absolute;z-index:1060;top:calc(100% + 4px);right:0;left:0;background:#fff;border:1px solid #d6e0ea;border-radius:8px;box-shadow:0 8px 24px rgba(16,42,67,.15);padding:.5rem}
+                                                .pos-cpick-panel{position:fixed;z-index:2000;background:#fff;border:1px solid #d6e0ea;border-radius:8px;box-shadow:0 8px 24px rgba(16,42,67,.15);padding:.5rem}
                                                 .pos-cpick-list{list-style:none;margin:.5rem 0 0;padding:0;max-height:300px;overflow-y:auto}
                                                 .pos-cpick-list li{padding:.45rem .6rem;border-radius:6px;cursor:pointer}
                                                 .pos-cpick-list li:hover,.pos-cpick-list li.active{background:#eef4fb}
@@ -903,7 +903,7 @@ console.log(type);
     // INITIALIZATION OF SELECT2
     // =======================================================
     $('.js-select2-custom').each(function () {
-        var select2 = $.HSCore.components.HSSelect2.init($(this));
+        try { $.HSCore.components.HSSelect2.init($(this)); } catch (e) {}
     });
 
     // قائمة العملاء بخانة بحث داخلها.
@@ -960,7 +960,17 @@ console.log(type);
             if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
         }
 
+        function place() {
+            var r = btn.getBoundingClientRect();
+            panel.style.top = (r.bottom + 4) + 'px';
+            panel.style.left = r.left + 'px';
+            panel.style.width = r.width + 'px';
+        }
+        window.addEventListener('resize', function () { if (!panel.classList.contains('d-none')) place(); });
+        window.addEventListener('scroll', function () { if (!panel.classList.contains('d-none')) place(); }, true);
+
         function open() {
+            place();
             panel.classList.remove('d-none');
             search.value = '';
             loadItems();
