@@ -466,6 +466,7 @@ class MonthlySalesReportController extends Controller
             'collected_prior' => $blank(), // المحصل من الآجل (من الأشهر السابقة)
             'collected_month' => $blank(), // المحصل من الآجل (خلال الشهر)
             'collected_cash'  => $blank(), // المحصل نقدي
+            'reversed'        => $blank(), // رد تحصيل خلال الشهر (يُطرح)
             'carried_forward' => $blank(), // المرحل آجل للشهر القادم
 
             // جزء من المحصَّل أعلاه، مفصولًا لا مضافًا: قبضه مندوبٌ
@@ -484,6 +485,7 @@ class MonthlySalesReportController extends Controller
         $priorOrders = $this->ordersInRegion($this->cache['priorOrders'], $regionId);
         $paidThisMonth = $this->cache['paidThisMonth'];
         $paidByOthers  = $this->cache['paidByOthers'];
+        $reversedThisMonth = $this->cache['reversedThisMonth'] ?? [];
 
         foreach ($monthOrders as $order) {
             $total = (float) $order->order_amount;
@@ -501,7 +503,9 @@ class MonthlySalesReportController extends Controller
                     $rows['collected_cash'][$pid]['qty'] += $line['qty'];
                 }
 
-                $rows['collected_month'][$pid]['amount'] += $viaInstallment * $share;
+                $reversedNow = (float) ($reversedThisMonth[$order->id] ?? 0);
+                $rows['collected_month'][$pid]['amount'] += ($viaInstallment + $reversedNow) * $share;
+                $rows['reversed'][$pid]['amount'] += $reversedNow * $share;
 
                 $rows['collected_by_others'][$pid]['amount']
                     += (float) ($paidByOthers[$order->id] ?? 0) * $share;
@@ -530,7 +534,9 @@ class MonthlySalesReportController extends Controller
                     $rows['carried_credit'][$pid]['qty'] += $line['qty'];
                 }
 
-                $rows['collected_prior'][$pid]['amount'] += $paidNow * $share;
+                $reversedNow = (float) ($reversedThisMonth[$order->id] ?? 0);
+                $rows['collected_prior'][$pid]['amount'] += ($paidNow + $reversedNow) * $share;
+                $rows['reversed'][$pid]['amount'] += $reversedNow * $share;
 
                 $rows['collected_by_others'][$pid]['amount']
                     += (float) ($paidByOthers[$order->id] ?? 0) * $share;
@@ -687,7 +693,10 @@ class MonthlySalesReportController extends Controller
         foreach ($this->cache['monthOrders'] as $order) {
             $rid = $regionOf($order);
             $add($order, $rid, 'sold', 0);
-            $collected = $this->paidAtSale($order) + (float) ($paidThisMonth[$order->id] ?? 0);
+            // إجمالي ما قُبض قبل الرد، والرد في عموده: صافي الشهر قد يكون
+            // سالبًا حين يُرد تحصيلٌ أكبر مما قُبض، فيبدو الجدول خطأً.
+            $collected = $this->paidAtSale($order) + (float) ($paidThisMonth[$order->id] ?? 0)
+                + (float) ($reversedThisMonth[$order->id] ?? 0);
             if ($collected != 0) {
                 $add($order, $rid, 'month', $collected);
             }
@@ -698,7 +707,8 @@ class MonthlySalesReportController extends Controller
 
         foreach ($this->cache['priorOrders'] as $order) {
             $rid = $regionOf($order);
-            $paidNow = (float) ($paidThisMonth[$order->id] ?? 0);
+            $paidNow = (float) ($paidThisMonth[$order->id] ?? 0)
+                + (float) ($reversedThisMonth[$order->id] ?? 0);
             if ($paidNow != 0) {
                 $add($order, $rid, 'prior', $paidNow);
             }
@@ -709,6 +719,7 @@ class MonthlySalesReportController extends Controller
 
         $cell = fn ($pid, $rk, $bucket) => $cells[$pid][$rk][$bucket] ?? $zero();
         $sum  = fn ($a, $b) => ['qty' => $a['qty'] + $b['qty'], 'amount' => $a['amount'] + $b['amount']];
+        $sub  = fn ($a, $b) => ['qty' => $a['qty'] - $b['qty'], 'amount' => $a['amount'] - $b['amount']];
 
         $matrix = [];
         foreach ($products as $product) {
@@ -716,17 +727,23 @@ class MonthlySalesReportController extends Controller
             $row = ['product' => $product, 'regions' => []];
 
             foreach ($regions as $region) {
-                $row['regions'][$region->id] = $sum($cell($pid, $region->id, 'month'), $cell($pid, $region->id, 'prior'));
+                $row['regions'][$region->id] = $sub(
+                    $sum($cell($pid, $region->id, 'month'), $cell($pid, $region->id, 'prior')),
+                    $cell($pid, $region->id, 'reversed')
+                );
             }
 
             $row['sold']  = $cell($pid, 'all', 'sold');
             $row['month'] = $cell($pid, 'all', 'month');
             $row['prior'] = $cell($pid, 'all', 'prior');
             $row['reversed'] = $cell($pid, 'all', 'reversed');
-            $row['total'] = $sum($row['month'], $row['prior']);
+            // الصافي = ما قُبض من مبيعات الشهر ومن المرحَّل − رد التحصيل.
+            $row['total'] = $sub($sum($row['month'], $row['prior']), $row['reversed']);
+            // المتبقي من مبيعات الشهر: يُقارن بما حُصِّل منها هي، لا بتحصيل
+            // فواتير قديمة؛ وإلا صار سالبًا لكل صنف لم يُبع هذا الشهر.
             $row['diff']  = [
-                'qty'    => $row['sold']['qty'] - $row['total']['qty'],
-                'amount' => $row['sold']['amount'] - $row['total']['amount'],
+                'qty'    => max($row['sold']['qty'] - $row['month']['qty'], 0),
+                'amount' => max($row['sold']['amount'] - $row['month']['amount'], 0),
             ];
 
             $row['shares'] = [];
@@ -760,6 +777,7 @@ class MonthlySalesReportController extends Controller
             'collected_prior' => 'المحصل من الأجل (من الاشهر السابقة)',
             'collected_month' => 'المحصل من الأجل (خلال الشهر)',
             'collected_cash'  => 'المحصل نقدي',
+            'reversed'        => 'رد تحصيل خلال الشهر (يُطرح من المحصَّل)',
             'carried_forward' => 'المرحل آجل للشهر القادم',
 
             // جزءٌ مما سبق لا إضافةً عليه، فلا يدخل في جمع الأعمدة.
@@ -847,8 +865,8 @@ class MonthlySalesReportController extends Controller
                 'المبيعات - عبوات', 'المبيعات - مبلغ',
                 'محصل من مبيعات الشهر - عبوات', 'محصل من مبيعات الشهر - مبلغ',
                 'محصل من المرحل (الأشهر السابقة) - عبوات', 'محصل من المرحل (الأشهر السابقة) - مبلغ',
-                'إجمالي التحصيلات (صافي) - عبوات', 'إجمالي التحصيلات (صافي) - مبلغ',
-                'الفرق - عبوات', 'الفرق - مبلغ', 'منه رد تحصيل - مبلغ']);
+                'صافي التحصيلات - عبوات', 'صافي التحصيلات - مبلغ',
+                'المتبقي من مبيعات الشهر - عبوات', 'المتبقي من مبيعات الشهر - مبلغ', 'رد تحصيل (مطروح) - مبلغ']);
             foreach ($data['collections'] as $row) {
                 $line = ['', $row['product']->name];
                 foreach (['sold', 'month', 'prior', 'total', 'diff'] as $k) {

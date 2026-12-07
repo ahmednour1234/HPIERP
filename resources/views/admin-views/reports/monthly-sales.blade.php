@@ -616,9 +616,9 @@
                         <th colspan="2">المبيعات (خلال الشهر)</th>
                         <th colspan="2">محصل من مبيعات الشهر</th>
                         <th colspan="2">محصل من المرحل (الأشهر السابقة)</th>
-                        <th colspan="2" class="ms-grand">إجمالي التحصيلات (صافي)</th>
-                        <th colspan="2">الفرق (مبيعات − تحصيلات)</th>
-                        <th rowspan="2">منه رد تحصيل<br><small>(مطروح من التحصيلات)</small></th>
+                        <th rowspan="2">رد تحصيل<br><small>(يُطرح)</small></th>
+                        <th colspan="2" class="ms-grand">صافي التحصيلات</th>
+                        <th colspan="2">المتبقي من مبيعات الشهر</th>
                     </tr>
                     <tr>
                         @for($i = 0; $i < 5; $i++)
@@ -633,23 +633,25 @@
                         <tr>
                             <td class="ms-serial">{{ $loop->iteration }}</td>
                             <td class="ms-label">{{ $row['product']->name }}</td>
-                            @foreach(['sold', 'month', 'prior', 'total', 'diff'] as $k)
+                            @foreach(['sold', 'month', 'prior', 'reversed', 'total', 'diff'] as $k)
                                 @php($grand[$k]['qty'] = ($grand[$k]['qty'] ?? 0) + $row[$k]['qty'])
                                 @php($grand[$k]['amount'] = ($grand[$k]['amount'] ?? 0) + $row[$k]['amount'])
-                                <td @class(['ms-grand' => $k === 'total'])>{{ number_format($row[$k]['qty'], 0) }}</td>
-                                <td @class(['ms-grand' => $k === 'total'])>{{ number_format($row[$k]['amount'], 2) }}</td>
+                                @if($k !== 'reversed')
+                                    <td @class(['ms-grand' => $k === 'total'])>{{ number_format($row[$k]['qty'], 0) }}</td>
+                                @endif
+                                <td @class(['ms-grand' => $k === 'total', 'text-danger' => $k === 'reversed' && $row[$k]['amount'] > 0])>{{ number_format($row[$k]['amount'], 2) }}</td>
                             @endforeach
-                            <td>{{ number_format($row['reversed']['amount'], 2) }}</td>
                         </tr>
                     @endforeach
                     <tr>
                         <td></td>
                         <td class="ms-label"><strong>الإجمالي</strong></td>
-                        @foreach(['sold', 'month', 'prior', 'total', 'diff'] as $k)
-                            <td><strong>{{ number_format($grand[$k]['qty'] ?? 0, 0) }}</strong></td>
+                        @foreach(['sold', 'month', 'prior', 'reversed', 'total', 'diff'] as $k)
+                            @if($k !== 'reversed')
+                                <td><strong>{{ number_format($grand[$k]['qty'] ?? 0, 0) }}</strong></td>
+                            @endif
                             <td><strong>{{ number_format($grand[$k]['amount'] ?? 0, 2) }}</strong></td>
                         @endforeach
-                        <td><strong>{{ number_format(collect($collections)->sum(fn ($r) => $r['reversed']['amount']), 2) }}</strong></td>
                     </tr>
                 </tbody>
             </table>

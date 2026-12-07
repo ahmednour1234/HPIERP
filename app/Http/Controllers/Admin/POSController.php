@@ -1810,6 +1810,9 @@ public function order_reverse_collection(Request $request, $id): RedirectRespons
             }
 
             $order->collected_cash = $collected - $amount;
+            // transaction_reference هو ما تقرؤه الفلاتر والتقارير؛ كان الرد لا
+            // يمسّه فتبقى الفاتورة محصَّلةً فيها رغم رد التحصيل.
+            $order->transaction_reference = max(0, (float) $order->transaction_reference - $amount);
             $order->save();
         });
     } catch (\InvalidArgumentException $e) {
