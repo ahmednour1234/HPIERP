@@ -405,7 +405,7 @@
                  واحدًا. الجانب غير المختار لا يُحسب أصلًا. --}}
             <div class="col-md-3 mb-2">
                 <label class="font-weight-bold">القسم</label>
-                @php($pickedSections = $sections ?? ['stock', 'sales', 'collections'])
+                @php $pickedSections = $sections ?? ['stock', 'sales', 'collections']; @endphp
                 <div class="d-flex flex-wrap pt-2" style="gap:1rem">
                     @foreach(['stock' => 'المخزون', 'sales' => 'المبيعات', 'collections' => 'التحصيلات'] as $val => $lbl)
                         <label class="mb-0">
