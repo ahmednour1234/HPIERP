@@ -97,11 +97,7 @@ class _VisitsScreenState extends State<VisitsScreen> {
     final note = _note.text.trim().isEmpty
         ? _labels[_result]
         : '${_labels[_result]} — ${_note.text.trim()}';
-    // الصورة إجبارية.
-    if (_photo == null) {
-      _snack('إرفاق صورة الزيارة مطلوب', AppColors.danger);
-      return;
-    }
+    // الصورة اختيارية.
     setState(() => _saving = true);
     try {
       // الموقع اختياري: نحاول جلبه بسرعة، ولو تعذّر نكمل الحفظ بدونه
@@ -204,7 +200,7 @@ class _VisitsScreenState extends State<VisitsScreen> {
             LabeledField(
                 label: 'ملاحظات', hint: 'ملاحظات الزيارة…', controller: _note),
             const SizedBox(height: 14),
-            const Text('صورة الزيارة',
+            const Text('صورة الزيارة (اختياري)',
                 style: TextStyle(
                     fontSize: 12.5,
                     color: AppColors.inkSoft,

@@ -329,6 +329,9 @@ class HrRepository {
     return res.items;
   }
 
+  /// عدد الإجازات المتاحة للمندوب، من آخر استدعاء لـ leaves().
+  int? availableLeaveDays;
+
   /// طلبات الإجازة (GET /hr/leaves).
   Future<List<HrRequest>> leaves({int? status}) async {
     final res = await _api.getList<HrRequest>(
@@ -336,6 +339,8 @@ class HrRepository {
       query: {if (status != null) 'status': status, 'limit': 50},
       parse: HrRequest.fromJson,
     );
+    final days = res.body['available_leave_days'];
+    availableLeaveDays = days is num ? days.toInt() : int.tryParse('${days ?? ''}');
     return res.items;
   }
 

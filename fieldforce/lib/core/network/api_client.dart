@@ -12,12 +12,15 @@ class Paginated<T> {
   final int currentPage;
   final int lastPage;
   final int total;
+  /// باقي حقول الرد بجانب data/meta (مثل available_leave_days).
+  final Map<String, dynamic> body;
 
   Paginated(
       {required this.items,
       required this.currentPage,
       required this.lastPage,
-      required this.total});
+      required this.total,
+      this.body = const {}});
 
   bool get hasMore => currentPage < lastPage;
 }
@@ -115,6 +118,7 @@ class ApiClient {
       currentPage: meta?['current_page'] ?? 1,
       lastPage: meta?['last_page'] ?? 1,
       total: meta?['total'] ?? list.length,
+      body: body,
     );
   }
 

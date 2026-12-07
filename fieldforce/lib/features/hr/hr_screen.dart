@@ -964,20 +964,65 @@ class _RequestsTabState extends State<_RequestsTab>
               return _centered(Icons.cloud_off, _errMsg(snap.error));
             }
             final list = snap.data!;
+            final days = widget.isLeave ? _repo.availableLeaveDays : null;
             if (list.isEmpty) {
-              return _centered(
+              final empty = _centered(
                 Icons.inbox_outlined,
                 widget.isLeave ? 'لا توجد طلبات إجازة' : 'لا توجد طلبات',
               );
+              if (days == null) return empty;
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 90),
+                children: [
+                  _leaveBalance(days),
+                  const SizedBox(height: 60),
+                  const Icon(Icons.inbox_outlined, size: 48, color: AppColors.muted),
+                  const SizedBox(height: 10),
+                  const Center(
+                    child: Text('لا توجد طلبات إجازة',
+                        style: TextStyle(color: AppColors.muted)),
+                  ),
+                ],
+              );
             }
+            final offset = days == null ? 0 : 1;
             return ListView.separated(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 90),
-              itemCount: list.length,
+              itemCount: list.length + offset,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, i) => _requestCard(list[i]),
+              itemBuilder: (context, i) => i < offset
+                  ? _leaveBalance(days!)
+                  : _requestCard(list[i - offset]),
             );
           },
         ),
+      ),
+    );
+  }
+
+  /// كارت عدد الإجازات المتاحة للمندوب.
+  Widget _leaveBalance(int days) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.primary),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.event_available, color: AppColors.primary),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text('الإجازات المتاحة',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+          ),
+          Text('$days ${days >= 3 && days <= 10 ? 'أيام' : 'يوم'}',
+              style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primary)),
+        ],
       ),
     );
   }

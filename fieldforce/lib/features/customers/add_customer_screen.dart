@@ -32,6 +32,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   // نوع الجهة (specialist): قائمة ثابتة 1-4.
   int? _placeType;
   static const _placeTypes = customerSpecialists;
+  static const _doctorType = 4; // التخصص الطبي يظهر للطبيب فقط.
 
   // التخصص الطبي (category_id): من /specialties الحقيقي.
   List<RefItem> _specialties = [];
@@ -75,6 +76,19 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   }
 
   Future<void> _save() async {
+    // نوع الجهة مطلوب دائمًا، والتخصص الطبي مطلوب للطبيب فقط.
+    final missing = _placeType == null
+        ? 'اختر نوع الجهة'
+        : (_placeType == _doctorType && _specialty == null)
+            ? 'اختر التخصص الطبي'
+            : null;
+    if (missing != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(missing),
+        backgroundColor: AppColors.danger,
+      ));
+      return;
+    }
     setState(() {
       _saving = true;
       _errors = null;
@@ -88,7 +102,8 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
         'mobile': _mobile.text.trim(),
         if (_region != null) 'region_id': _region!.id,
         if (_placeType != null) 'specialist': _placeType,
-        if (_specialty != null) 'category_id': _specialty!.id,
+        if (_placeType == _doctorType && _specialty != null)
+          'category_id': _specialty!.id,
         if (_pharmacy.text.trim().isNotEmpty)
           'pharmacy_name': _pharmacy.text.trim(),
         if (_address.text.trim().isNotEmpty) 'address': _address.text.trim(),
@@ -146,11 +161,16 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
             const SizedBox(height: 14),
             _regionPicker(),
             const SizedBox(height: 14),
-            _intDropdown('نوع الجهة', 'اختر النوع', _placeTypes, _placeType,
-                (v) => setState(() => _placeType = v)),
+            _intDropdown('نوع الجهة *', 'اختر النوع', _placeTypes, _placeType,
+                (v) => setState(() {
+                      _placeType = v;
+                      if (v != _doctorType) _specialty = null;
+                    })),
             const SizedBox(height: 14),
-            _specialtyPicker(),
-            const SizedBox(height: 14),
+            if (_placeType == _doctorType) ...[
+              _specialtyPicker(),
+              const SizedBox(height: 14),
+            ],
             _field('العنوان', 'العنوان…', _address, 'address'),
             const SizedBox(height: 14),
             const Text('الموقع على الخريطة',
@@ -225,7 +245,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
       children: [
         const Padding(
           padding: EdgeInsets.only(bottom: 6, right: 2),
-          child: Text('التخصص الطبي',
+          child: Text('التخصص الطبي *',
               style: TextStyle(
                   fontSize: 12.5,
                   color: AppColors.inkSoft,
