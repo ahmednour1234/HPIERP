@@ -614,13 +614,20 @@ class MonthlySalesReportController extends Controller
             ->groupBy('order_id')
             ->get();
 
+        // رد التحصيل يُطرح فقط بقدر ما يلغي تحصيلًا مسجَّلًا قبله على نفس
+        // الفاتورة. ردٌّ بلا تحصيلٍ قبله يلغي «تحصيلًا» وهميًا سجّله بيع
+        // كاش لم يُدفع؛ ذلك لم يدخل التقرير أصلًا (المدفوع عند البيع يُقرأ
+        // من transaction_reference الحالي)، فطرحه يخصم المبلغ مرتين.
+        $effective = $this->effectiveReversals($month->where('reversed', '>', 0)->pluck('order_id')->all(), $end);
+
         $paid = $this->cache['paidThisMonth']->toArray();
         $reversed = [];
         foreach ($month as $row) {
+            $rev = min((float) $row->reversed, (float) ($effective[$row->order_id] ?? 0));
             $paid[$row->order_id] = (float) ($paid[$row->order_id] ?? 0)
-                + (float) $row->received - (float) $row->reversed;
-            if ((float) $row->reversed > 0) {
-                $reversed[$row->order_id] = (float) $row->reversed;
+                + (float) $row->received - $rev;
+            if ($rev > 0) {
+                $reversed[$row->order_id] = $rev;
             }
         }
         $this->cache['paidThisMonth'] = collect($paid);
@@ -641,6 +648,51 @@ class MonthlySalesReportController extends Controller
             ->pluck('paid', 'order_id')
             ->map(fn ($v) => (float) $v)
             ->all();
+    }
+
+    /**
+     * ما يُحتسب من رد التحصيل حتى نهاية الشهر، لكل فاتورة.
+     *
+     * تُمرّ قيود الفاتورة بترتيبها: كل تحصيل يزيد الرصيد القابل للرد، وكل
+     * رد يُحتسب منه بقدر ذلك الرصيد فقط. ما يُحتسب من ردود الشهر هو الفرق
+     * بين المحتسب حتى نهايته والمحتسب قبل بدايته.
+     */
+    private function effectiveReversals(array $orderIds, Carbon $end): array
+    {
+        if (empty($orderIds)) {
+            return [];
+        }
+
+        $start = $end->copy()->startOfMonth()->toDateString();
+        $out = [];
+
+        $entries = DB::table('transections')
+            ->where('tran_type', 'Receivable')
+            ->whereIn('order_id', $orderIds)
+            ->where('date', '<=', $end->toDateString())
+            ->orderBy('date')->orderBy('id')
+            ->get(['order_id', 'amount', 'debit', 'credit', 'date'])
+            ->groupBy('order_id');
+
+        foreach ($entries as $orderId => $rows) {
+            $available = 0.0;
+            $inMonth = 0.0;
+            foreach ($rows as $t) {
+                $isReversal = (int) $t->credit === 1 && (int) $t->debit === 0;
+                if (!$isReversal) {
+                    $available += (float) $t->amount;
+                    continue;
+                }
+                $counted = min((float) $t->amount, $available);
+                $available -= $counted;
+                if ($t->date >= $start) {
+                    $inMonth += $counted;
+                }
+            }
+            $out[$orderId] = $inMonth;
+        }
+
+        return $out;
     }
 
     /** المدفوع عند البيع: ما على الفاتورة ناقص كل تحصيلٍ لاحق عليها. */
