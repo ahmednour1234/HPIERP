@@ -725,7 +725,7 @@
                                 @if ($remaining > 0)
                                     <button type="button"
                                             class="btn btn-sm btn-outline-success btn-block pos-orders-collect-btn"
-                                            onclick="openCollectModal('{{ route('admin.pos.orders.collect', [$order->id]) }}', '{{ $order->id }}', '{{ number_format($remaining, 2, '.', '') }}')"
+                                            onclick="openCollectModal('{{ route('admin.pos.orders.collect', [$order->id]) }}', '{{ $order->id }}', '{{ number_format($remaining, 2, '.', '') }}', '{{ $order->owner_id }}')"
                                             title="{{ \App\CPU\translate('تحصيل مبلغ على هذه الفاتورة') }}">
                                         <i class="tio-dollar"></i> {{ \App\CPU\translate('تحصيل') }}
                                     </button>
@@ -892,6 +892,25 @@
                             <select name="account_id" class="form-control" required>
                                 @foreach (($accounts ?? []) as $acc)
                                     <option value="{{ $acc->id }}">{{ $acc->account }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="small">يُسجَّل المبلغ على</label>
+                            <div class="d-flex" style="gap:1rem">
+                                <label class="mb-0"><input type="radio" name="collect_to" value="account" checked
+                                    onchange="toggleCollector(this.value)"> الحساب مباشرة</label>
+                                <label class="mb-0"><input type="radio" name="collect_to" value="seller"
+                                    onchange="toggleCollector(this.value)"> عهدة المندوب</label>
+                            </div>
+                        </div>
+
+                        <div class="form-group d-none" id="shared-collect-seller-wrap">
+                            <label class="small">المندوب المحصِّل</label>
+                            <select name="collector_id" id="shared-collect-seller" class="form-control">
+                                @foreach (($sellers ?? []) as $s)
+                                    <option value="{{ $s->id }}">{{ $s->f_name }} {{ $s->l_name }} {{ $s->mandob_code ? '('.$s->mandob_code.')' : '' }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -1203,7 +1222,12 @@ label:has(input[type="search"][aria-controls="DataTables_Table_5"]) {
             }
         }
 
-        function openCollectModal(action, orderId, remaining) {
+        function toggleCollector(v) {
+            var w = document.getElementById('shared-collect-seller-wrap');
+            if (w) w.classList.toggle('d-none', v !== 'seller');
+        }
+
+        function openCollectModal(action, orderId, remaining, ownerId) {
             var form = document.getElementById('shared-collect-form');
             var amountInput = document.getElementById('shared-collect-amount');
             var remainingLabel = document.getElementById('shared-collect-remaining');
@@ -1220,6 +1244,9 @@ label:has(input[type="search"][aria-controls="DataTables_Table_5"]) {
                 maximumFractionDigits: 2
             });
             orderLabel.textContent = '#' + orderId;
+            toggleCollector('account');
+            var sel = document.getElementById('shared-collect-seller');
+            if (sel && ownerId && sel.querySelector('option[value="' + ownerId + '"]')) sel.value = ownerId;
 
             showAdminModal('#shared-collect-modal');
         }

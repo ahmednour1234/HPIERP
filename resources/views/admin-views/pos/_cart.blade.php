@@ -367,6 +367,32 @@ $total_tax_amount = $product_tax;
                         </select>
                     </div>
 
+                    {{-- المندوب الذي تُسجَّل عليه الفاتورة، ووجهة المبلغ المدفوع. --}}
+                    @php
+                        $posAdminId = auth('admin')->id();
+                        $posSellerIds = \App\Models\AdminSeller::where('admin_id', $posAdminId)->pluck('seller_id');
+                        $posSellers = \App\Models\Seller::where('role', 'seller')
+                            ->when($posSellerIds->isNotEmpty(), fn ($q) => $q->whereIn('id', $posSellerIds))
+                            ->orderBy('f_name')->get(['id', 'f_name', 'l_name', 'mandob_code']);
+                    @endphp
+                    <div class="form-group">
+                        <label class="input-label">{{ \App\CPU	ranslate('المندوب') }}</label>
+                        <select name="seller_id" id="pos_seller_select" class="form-control select2">
+                            <option value="">{{ \App\CPU	ranslate('بدون مندوب (الفاتورة باسمي)') }}</option>
+                            @foreach ($posSellers as $ps)
+                                <option value="{{ $ps->id }}">{{ $ps->f_name }} {{ $ps->l_name }}@if($ps->mandob_code) ({{ $ps->mandob_code }})@endif</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="input-label">{{ \App\CPU	ranslate('يُسجَّل المبلغ المدفوع على') }}</label>
+                        <div class="d-flex" style="gap:1rem">
+                            <label class="mb-0"><input type="radio" name="collect_to" value="account" checked> {{ \App\CPU	ranslate('الحساب مباشرة') }}</label>
+                            <label class="mb-0"><input type="radio" name="collect_to" value="seller"> {{ \App\CPU	ranslate('عهدة المندوب') }}</label>
+                        </div>
+                    </div>
+
                     <!-- New Image Input Field -->
                     <div class="form-group">
                         <label class="input-label" for="img">{{ \App\CPU\translate('تحميل صورة') }}</label>

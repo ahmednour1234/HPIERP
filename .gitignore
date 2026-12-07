@@ -32,3 +32,6 @@ yarn-error.log
 # Local-only link that lets `artisan serve` return /public/assets/... as static
 # files (see tools/run-local.sh). Not needed in production.
 /public/public
+
+# تطبيق المناديب: مستودع مستقل، لا يُرفع مع الباك إند
+/mobile hpi/

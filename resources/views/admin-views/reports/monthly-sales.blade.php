@@ -405,11 +405,15 @@
                  واحدًا. الجانب غير المختار لا يُحسب أصلًا. --}}
             <div class="col-md-3 mb-2">
                 <label class="font-weight-bold">القسم</label>
-                <select name="section" class="form-control selectpicker-ignore">
-                    <option value="all"   @selected(($section ?? 'all') === 'all')>المخزون والمبيعات</option>
-                    <option value="stock" @selected(($section ?? '') === 'stock')>المخزون فقط</option>
-                    <option value="sales" @selected(($section ?? '') === 'sales')>المبيعات فقط</option>
-                </select>
+                @php($pickedSections = $sections ?? ['stock', 'sales', 'collections'])
+                <div class="d-flex flex-wrap pt-2" style="gap:1rem">
+                    @foreach(['stock' => 'المخزون', 'sales' => 'المبيعات', 'collections' => 'التحصيلات'] as $val => $lbl)
+                        <label class="mb-0">
+                            <input type="checkbox" name="sections[]" value="{{ $val }}" @checked(in_array($val, $pickedSections))>
+                            {{ $lbl }}
+                        </label>
+                    @endforeach
+                </div>
             </div>
         </div>
 
@@ -527,12 +531,12 @@
     @endforeach
 
     {{-- ============ التحصيلات: منتج × منطقة ============ --}}
-    @if($wantSales ?? true)
+    @if($wantCollections ?? true)
     <div class="ms-block ms-panel">
         <div class="ms-panel-header">
             <div>
                 <h2 class="ms-panel-title">تحصيلات المناطق</h2>
-                <p class="ms-panel-kicker">توزيع التحصيل حسب المنتج والمنطقة خلال الشهر المحدد</p>
+                <p class="ms-panel-kicker">ما حُصِّل خلال الشهر (من مبيعاته ومن آجل الأشهر السابقة) حسب المنتج والمنطقة — عدد العبوات المحصَّلة بنسبة المدفوع</p>
             </div>
             <span class="badge badge-soft-primary">{{ $products->count() }} منتج</span>
         </div>
@@ -597,6 +601,55 @@
                 </div>
             </aside>
             </div>
+        </div>
+
+        {{-- المبيعات مقابل التحصيلات --}}
+        <div class="text-center my-3">
+            <span class="ms-title">المبيعات مقابل التحصيلات</span>
+        </div>
+        <div class="ms-scroll">
+            <table class="ms-table">
+                <thead>
+                    <tr>
+                        <th rowspan="2">م</th>
+                        <th rowspan="2">المنتج</th>
+                        <th colspan="2">المبيعات (خلال الشهر)</th>
+                        <th colspan="2">محصل من مبيعات الشهر</th>
+                        <th colspan="2">محصل من المرحل (الأشهر السابقة)</th>
+                        <th colspan="2" class="ms-grand">إجمالي التحصيلات</th>
+                        <th colspan="2">الفرق (مبيعات − تحصيلات)</th>
+                    </tr>
+                    <tr>
+                        @for($i = 0; $i < 5; $i++)
+                            <th>عدد العبوات</th>
+                            <th>المبلغ</th>
+                        @endfor
+                    </tr>
+                </thead>
+                <tbody>
+                    @php($grand = [])
+                    @foreach($collections as $row)
+                        <tr>
+                            <td class="ms-serial">{{ $loop->iteration }}</td>
+                            <td class="ms-label">{{ $row['product']->name }}</td>
+                            @foreach(['sold', 'month', 'prior', 'total', 'diff'] as $k)
+                                @php($grand[$k]['qty'] = ($grand[$k]['qty'] ?? 0) + $row[$k]['qty'])
+                                @php($grand[$k]['amount'] = ($grand[$k]['amount'] ?? 0) + $row[$k]['amount'])
+                                <td @class(['ms-grand' => $k === 'total'])>{{ number_format($row[$k]['qty'], 0) }}</td>
+                                <td @class(['ms-grand' => $k === 'total'])>{{ number_format($row[$k]['amount'], 2) }}</td>
+                            @endforeach
+                        </tr>
+                    @endforeach
+                    <tr>
+                        <td></td>
+                        <td class="ms-label"><strong>الإجمالي</strong></td>
+                        @foreach(['sold', 'month', 'prior', 'total', 'diff'] as $k)
+                            <td><strong>{{ number_format($grand[$k]['qty'] ?? 0, 0) }}</strong></td>
+                            <td><strong>{{ number_format($grand[$k]['amount'] ?? 0, 2) }}</strong></td>
+                        @endforeach
+                    </tr>
+                </tbody>
+            </table>
         </div>
     </div>
     @endif

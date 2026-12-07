@@ -55,7 +55,9 @@ class MonthlySalesReportController extends Controller
             'region_ids.*'  => 'exists:regions,id',
             'seller_ids'    => 'nullable|array',
             'seller_ids.*'  => 'exists:admins,id',
-            'section'       => 'nullable|in:all,stock,sales',
+            'section'       => 'nullable|in:all,stock,sales,collections',
+            'sections'      => 'nullable|array',
+            'sections.*'    => 'in:stock,sales,collections',
         ]);
 
         $month = $request->filled('month')
@@ -119,9 +121,19 @@ class MonthlySalesReportController extends Controller
 
         // القسم المعروض: الكل أو المخزون وحده أو المبيعات وحدها. الجانب
         // غير المطلوب لا يُحسب أصلًا بدل أن يُحسب ثم يُخفى.
-        $section   = $request->input('section', 'all');
-        $wantStock = $section !== 'sales';
-        $wantSales = $section !== 'stock';
+        // الأقسام المعروضة: أي مجموعة من المخزون والمبيعات والتحصيلات.
+        // section القديم (قيمة واحدة) ما زال مقبولًا للروابط المحفوظة.
+        $sections = (array) $request->input('sections', []);
+        if (empty($sections)) {
+            $legacy   = $request->input('section', 'all');
+            $sections = $legacy === 'all' ? ['stock', 'sales', 'collections'] : [$legacy];
+        }
+        $section   = implode(',', $sections);
+        $wantStock = in_array('stock', $sections, true);
+        $wantSales = in_array('sales', $sections, true);
+        // التحصيلات قسم مستقل عن المبيعات: المبيعات ما بيع، والتحصيلات
+        // ما دخل فعلًا خلال الشهر من فواتيره ومن آجل الأشهر السابقة.
+        $wantCollections = in_array('collections', $sections, true);
 
         $perRegion = $regions->map(fn ($region) => [
             'region' => $region,
@@ -135,14 +147,15 @@ class MonthlySalesReportController extends Controller
             'regions'     => $regions,
             'perRegion'   => $perRegion,
             'section'     => $section,
+            'sections'    => $sections,
             'wantStock'   => $wantStock,
             'wantSales'   => $wantSales,
+            'wantCollections' => $wantCollections,
             'totals'      => [
                 'stock' => $wantStock ? $this->stockRows($products, $sellerIds, $start, $end, null) : [],
                 'sales' => $wantSales ? $this->salesRows($products, $sellerIds, $start, $end, null) : [],
             ],
-            // جدول التحصيلات جزء من جانب المبيعات، فيتبع اختياره.
-            'collections' => $wantSales
+            'collections' => $wantCollections
                 ? $this->collectionMatrix($products, $regions, $sellerIds, $start, $end)
                 : [],
         ];
@@ -549,47 +562,75 @@ class MonthlySalesReportController extends Controller
     }
 
     /**
-     * مصفوفة التحصيلات: لكل منتج، عدد العبوات والمبلغ في كل منطقة، ثم
-     * الإجمالي ونسبة كل منطقة منه (تغذّي رسوم نسبة التحقيق).
+     * مصفوفة التحصيلات: لكل منتج ولكل منطقة ما حُصِّل خلال الشهر.
+     *
+     * التحصيل = المقبوض من فواتير الشهر (نقدي + آجل حُصِّل)
+     *         + المقبوض خلال الشهر من آجل الأشهر السابقة.
+     * عدد العبوات المحصَّلة = كمية السطر × (المقبوض ÷ قيمة الفاتورة)، أي ما
+     * يقابل المال الداخل من عبوات، لا كل ما بيع.
+     * ويُحفظ معها المبيع في الشهر ليظهر الفرق بين المبيعات والتحصيلات.
      */
     private function collectionMatrix($products, $regions, array $sellerIds, Carbon $start, Carbon $end): array
     {
-        $matrix = [];
+        $paidThisMonth = $this->cache['paidThisMonth'];
+        $zero = fn () => ['qty' => 0.0, 'amount' => 0.0];
+        $cells = []; // [productId][regionId|'all'][bucket] => qty/amount
 
-        // ترشيح في الذاكرة من المجموعة المُحمَّلة مرة واحدة.
-        $ordersByRegion = [];
-        foreach ($regions as $region) {
-            $ordersByRegion[$region->id] = $this->ordersInRegion($this->cache['monthOrders'], $region->id);
+        $add = function ($order, $regionKey, string $bucket, float $collected) use (&$cells, $zero) {
+            $total = (float) $order->order_amount;
+            $basis = $this->lineBasis($order);
+            if ($basis <= 0) {
+                return;
+            }
+            $fraction = $bucket === 'sold' ? 1.0 : ($total > 0 ? min($collected / $total, 1.0) : 0.0);
+            $money    = $bucket === 'sold' ? $total : $collected;
+
+            foreach ($order->details as $d) {
+                $line = ((float) $d->price - (float) $d->discount_on_product) * (float) $d->quantity;
+                $pid  = $d->product_id;
+                foreach ([$regionKey, 'all'] as $rk) {
+                    $cells[$pid][$rk][$bucket] ??= $zero();
+                    $cells[$pid][$rk][$bucket]['qty']    += (float) $d->quantity * $fraction;
+                    $cells[$pid][$rk][$bucket]['amount'] += $money * ($line / $basis);
+                }
+            }
+        };
+
+        $regionOf = fn ($order) => (int) (optional($order->customer)->region_id ?? 0) ?: null;
+
+        foreach ($this->cache['monthOrders'] as $order) {
+            $rid = $regionOf($order);
+            $add($order, $rid, 'sold', 0);
+            $add($order, $rid, 'month', (float) $order->transaction_reference);
         }
 
+        foreach ($this->cache['priorOrders'] as $order) {
+            $paidNow = (float) ($paidThisMonth[$order->id] ?? 0);
+            if ($paidNow > 0) {
+                $add($order, $regionOf($order), 'prior', $paidNow);
+            }
+        }
+
+        $cell = fn ($pid, $rk, $bucket) => $cells[$pid][$rk][$bucket] ?? $zero();
+        $sum  = fn ($a, $b) => ['qty' => $a['qty'] + $b['qty'], 'amount' => $a['amount'] + $b['amount']];
+
+        $matrix = [];
         foreach ($products as $product) {
-            $row = ['product' => $product, 'regions' => [], 'total' => ['qty' => 0.0, 'amount' => 0.0]];
+            $pid = $product->id;
+            $row = ['product' => $product, 'regions' => []];
 
             foreach ($regions as $region) {
-                $qty = 0.0;
-                $amount = 0.0;
-
-                foreach ($ordersByRegion[$region->id] as $order) {
-                    $paid  = (float) $order->transaction_reference;
-                    $basis = $this->lineBasis($order);
-
-                    foreach ($order->details as $detail) {
-                        if ($detail->product_id != $product->id) {
-                            continue;
-                        }
-
-                        $lineValue = ((float) $detail->price - (float) $detail->discount_on_product)
-                            * (float) $detail->quantity;
-
-                        $qty    += (float) $detail->quantity;
-                        $amount += $basis > 0 ? $paid * ($lineValue / $basis) : 0;
-                    }
-                }
-
-                $row['regions'][$region->id] = ['qty' => $qty, 'amount' => $amount];
-                $row['total']['qty']    += $qty;
-                $row['total']['amount'] += $amount;
+                $row['regions'][$region->id] = $sum($cell($pid, $region->id, 'month'), $cell($pid, $region->id, 'prior'));
             }
+
+            $row['sold']  = $cell($pid, 'all', 'sold');
+            $row['month'] = $cell($pid, 'all', 'month');
+            $row['prior'] = $cell($pid, 'all', 'prior');
+            $row['total'] = $sum($row['month'], $row['prior']);
+            $row['diff']  = [
+                'qty'    => $row['sold']['qty'] - $row['total']['qty'],
+                'amount' => $row['sold']['amount'] - $row['total']['amount'],
+            ];
 
             $row['shares'] = [];
             foreach ($regions as $region) {
@@ -701,6 +742,22 @@ class MonthlySalesReportController extends Controller
                 }
                 $line[] = round($row['total']['qty'], 2);
                 $line[] = round($row['total']['amount'], 2);
+                fputcsv($out, $line);
+            }
+
+            fputcsv($out, []);
+            fputcsv($out, ['المبيعات مقابل التحصيلات', 'المنتج',
+                'المبيعات - عبوات', 'المبيعات - مبلغ',
+                'محصل من مبيعات الشهر - عبوات', 'محصل من مبيعات الشهر - مبلغ',
+                'محصل من المرحل (الأشهر السابقة) - عبوات', 'محصل من المرحل (الأشهر السابقة) - مبلغ',
+                'إجمالي التحصيلات - عبوات', 'إجمالي التحصيلات - مبلغ',
+                'الفرق - عبوات', 'الفرق - مبلغ']);
+            foreach ($data['collections'] as $row) {
+                $line = ['', $row['product']->name];
+                foreach (['sold', 'month', 'prior', 'total', 'diff'] as $k) {
+                    $line[] = round($row[$k]['qty'], 2);
+                    $line[] = round($row[$k]['amount'], 2);
+                }
                 fputcsv($out, $line);
             }
 

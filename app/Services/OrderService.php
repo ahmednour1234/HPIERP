@@ -102,7 +102,13 @@ class OrderService
 
         $this->assertReturnable($order);
 
-        $lines = $order->details->map(function ($line) {
+        // نفس نسبة الخصم المطبَّقة عند تسجيل المرتجع، ليرى المندوب المبلغ
+        // الذي سيُرَدّ فعلًا لا سعر القائمة.
+        $base = $order->details->sum(fn ($l) => ((float) $l->price - (float) $l->discount_on_product
+            + (float) $l->tax_amount) * (float) $l->quantity);
+        $ratio = $base > 0 ? min(1, max(0, (float) $order->order_amount / $base)) : 0;
+
+        $lines = $order->details->map(function ($line) use ($ratio) {
             $snapshot = json_decode($line->product_details, true);
             $sold     = (float) $line->quantity;
             $returned = (float) ($line->quantity_returned ?? 0);
@@ -116,6 +122,9 @@ class OrderService
                 'price'               => (float) $line->price,
                 'tax_amount'          => (float) $line->tax_amount,
                 'discount_on_product' => (float) $line->discount_on_product,
+                // سعر الوحدة الصافي بعد كل الخصومات والضريبة: ما يُرَدّ عنها.
+                'net_price'           => round(((float) $line->price - (float) $line->discount_on_product
+                    + (float) $line->tax_amount) * $ratio, 2),
                 'quantity_sold'       => $sold,
                 'quantity_returned'   => $returned,
                 'quantity_returnable' => max($sold - $returned, 0),
@@ -164,6 +173,15 @@ class OrderService
                 ->whereIn('product_id', array_column($data['items'], 'product_id'))
                 ->lockForUpdate()->get()->keyBy('product_id');
 
+            // الخصم الإضافي وخصم الكوبون مسجَّلان على الفاتورة لا على
+            // السطور، فالرد بسعر السطر يعيد للعميل أكثر مما دفع (فاتورة
+            // 103335: 375 رُدّت بينما المحسوب عليه 262.5). نسبة ما دفعه
+            // فعلًا إلى قيمة السطور تُطبَّق على كل وحدة مرتجعة، كما تفعل
+            // شاشة المرتجعات على الويب.
+            $base = $details->sum(fn ($l) => ((float) $l->price - (float) $l->discount_on_product
+                + (float) $l->tax_amount) * (float) $l->quantity);
+            $ratio = $base > 0 ? min(1, max(0, (float) $original->order_amount / $base)) : 0;
+
             $lines    = [];
             $refund   = 0.0;
             $taxTotal = 0.0;
@@ -195,8 +213,8 @@ class OrderService
                 // Refund at the price actually charged on the invoice, not the
                 // catalogue price, which may have moved since.
                 $price        = (float) $line->price;
-                $lineTax      = (float) $line->tax_amount;
-                $lineDiscount = (float) $line->discount_on_product;
+                $lineTax      = (float) $line->tax_amount * $ratio;
+                $lineDiscount = $price - ($price - (float) $line->discount_on_product) * $ratio;
 
                 $refund   += ($price - $lineDiscount) * $quantity;
                 $taxTotal += $lineTax * $quantity;
@@ -330,7 +348,9 @@ class OrderService
             Transection::create([
                 'tran_type'   => 'Receivable',
                 'account_id'  => $account->id,
-                'seller_id'   => $sellerId,
+                'seller_id'   => ($data['collect_to'] ?? 'seller') === 'account'
+                    ? $sellerId
+                    : (int) ($data['collector_id'] ?? $sellerId),
                 'customer_id' => $order->user_id,
                 'order_id'    => $order->id,
                 'amount'      => $amount,
@@ -368,15 +388,28 @@ class OrderService
             // القاعدة كقاعدة v1: المال في يد القابض فيدخل عهدته
             // (credit) ليورّده، والعمولة لصاحب البيعة لا لمن حصّلها،
             // فلا تُحتسب على فاتورة رُحِّلت إليه.
-            $collector = Seller::lockForUpdate()->find($sellerId);
+            //
+            // من الويب يختار الإداري وجهة المبلغ: collect_to = 'account'
+            // يعني أن المال دخل الحساب مباشرة فلا يُحمَّل على عهدة أحد،
+            // و'seller' يحمّله على عهدة collector_id (أو صاحب الفاتورة).
+            $collectTo   = $data['collect_to'] ?? 'seller';
+            $collectorId = (int) ($data['collector_id'] ?? $sellerId);
 
-            if ($collector) {
-                if ((int) $order->owner_id === $sellerId) {
-                    $collector->commission = (string) ((float) $collector->commission + $amount);
+            // العمولة لصاحب البيعة: إن حصّلها هو، أو دخل المال الحساب مباشرة.
+            if ($collectTo === 'account' || (int) $order->owner_id === $collectorId) {
+                $owner = Seller::lockForUpdate()->find($order->owner_id);
+                if ($owner) {
+                    $owner->commission = (string) ((float) $owner->commission + $amount);
+                    $owner->save();
                 }
+            }
 
-                $collector->credit = (string) ((float) $collector->credit + $amount);
-                $collector->save();
+            if ($collectTo !== 'account') {
+                $collector = Seller::lockForUpdate()->find($collectorId);
+                if ($collector) {
+                    $collector->credit = (string) ((float) $collector->credit + $amount);
+                    $collector->save();
+                }
             }
 
             $nowCollected = round((float) $order->transaction_reference, 2);

@@ -741,6 +741,22 @@ public function place_order(Request $request): RedirectResponse
             'type' => 'نفّذ المرتجع من شاشة المرتجعات باختيار العميل والفاتورة الأصلية.',
         ]);
     }
+    $request->validate([
+        'seller_id'  => ['nullable', 'exists:admins,id'],
+        'collect_to' => ['nullable', 'in:account,seller'],
+    ]);
+
+    // الفاتورة تُسجَّل على المندوب المختار، وإلا على المستخدم الحالي.
+    $ownerId = (int) ($request->input('seller_id') ?: auth('admin')->id());
+
+    if ($request->input('seller_id')) {
+        $allowed = AdminSeller::where('admin_id', auth('admin')->id())->pluck('seller_id')->map(fn ($v) => (int) $v);
+        if ($allowed->isNotEmpty() && !$allowed->contains($ownerId)) {
+            Toastr::error(translate('هذا المندوب ليس من مناديبك'));
+            return back();
+        }
+    }
+
     // Retrieve the cart ID and determine user type (wc or sc)
     $cart_id = session('current_user');
     
@@ -801,7 +817,7 @@ public function place_order(Request $request): RedirectResponse
     $order->payment_id = $request->payment_id;
     $order->type = $request->type;
     $order->cash = $request->cash;
-    $order->owner_id = auth('admin')->user()->id; // Get the authenticated admin's ID
+    $order->owner_id = $ownerId;
     $order->transaction_reference = $request->transaction_reference ?? 0;
     $order->created_at = now();
     $order->updated_at = now();
@@ -901,7 +917,7 @@ return redirect()->back()->with('error', 'Insufficient stock');
                     $payable_account = Account::find($request->payment_id);
                     $payable_transaction = new Transection;
                     $payable_transaction->tran_type =$request->type;
-                    $payable_transaction->seller_id = auth('admin')->user()->id;
+                    $payable_transaction->seller_id = $ownerId;
                     $payable_transaction->account_id = $request->payment_id;
                     $payable_transaction->amount = $request->transaction_reference;
                     $payable_transaction->description = 'فاتورة مبيعات';
@@ -931,7 +947,7 @@ return redirect()->back()->with('error', 'Insufficient stock');
                     $payable_account = Account::find($request->payment_id);
                     $payable_transaction = new Transection;
                     $payable_transaction->tran_type = $request->type; // Sales
-                    $payable_transaction->seller_id = auth('admin')->user()->id;
+                    $payable_transaction->seller_id = $ownerId;
                     $payable_transaction->account_id = $request->payment_id;
                     $payable_transaction->amount = $request->collected_cash;
                     $payable_transaction->description = 'فاتورة مبيعات';
@@ -969,7 +985,7 @@ return redirect()->back()->with('error', 'Insufficient stock');
                     $payable_account = Account::find($request->payment_id);
                     $payable_transaction = new Transection;
                     $payable_transaction->tran_type = $request->type; // Return sales
-                    $payable_transaction->seller_id = auth('admin')->user()->id;
+                    $payable_transaction->seller_id = $ownerId;
                     $payable_transaction->account_id = $request->payment_id;
                     $payable_transaction->amount = $request->transaction_reference;
                     $payable_transaction->description = 'مردود مبيعات';
@@ -997,7 +1013,7 @@ return redirect()->back()->with('error', 'Insufficient stock');
                     $payable_account = Account::find($request->payment_id);
                     $payable_transaction = new Transection;
                     $payable_transaction->tran_type = $request->type; // Return sales
-                    $payable_transaction->seller_id = auth('admin')->user()->id;
+                    $payable_transaction->seller_id = $ownerId;
                     $payable_transaction->account_id = $request->payment_id;
                     $payable_transaction->amount = $request->collected_cash;
                     $payable_transaction->description = 'مردود مبيعات';
@@ -1034,6 +1050,17 @@ return redirect()->back()->with('error', 'Insufficient stock');
         Toastr::error(translate('order_failed_warning') . ' ' . $e->getMessage());
         return back();
     }
+        // المبلغ المدفوع في يد المندوب: يدخل عهدته ليورّده.
+        if ($type == 4 && $request->input('collect_to') === 'seller' && $request->input('seller_id')) {
+            $paid = (int) $request->cash === 2
+                ? (float) $request->transaction_reference
+                : (float) $request->collected_cash;
+            if ($paid > 0 && $seller = \App\Models\Seller::find($ownerId)) {
+                $seller->credit = (string) ((float) $seller->credit + $paid);
+                $seller->save();
+            }
+        }
+
         // Insert order details
     // Finalize the order and clear the cart session
     session()->forget($cart_id);
@@ -1663,6 +1690,8 @@ public function collect_payment(Request $request, $id): RedirectResponse
         'date'       => ['nullable', 'date'],
         'note'       => ['nullable', 'string', 'max:255'],
         'img'        => ['nullable', 'image'],
+        'collect_to'   => ['required', 'in:account,seller'],
+        'collector_id' => ['required_if:collect_to,seller', 'nullable', 'exists:admins,id'],
     ]);
 
     // الخدمة تتحقق أن المستدعي هو مالك الفاتورة نفسه، وهو المنطق الصحيح
@@ -1693,6 +1722,8 @@ public function collect_payment(Request $request, $id): RedirectResponse
                 'account_id' => $request->input('account_id'),
                 'date'       => $request->input('date') ?: now()->toDateString(),
                 'note'       => $request->input('note'),
+                'collect_to'   => $request->input('collect_to'),
+                'collector_id' => $request->input('collector_id') ?: $order->owner_id,
             ],
             $request->file('img')
         );
