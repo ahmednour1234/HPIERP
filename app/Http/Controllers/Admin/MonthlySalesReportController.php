@@ -146,6 +146,10 @@ class MonthlySalesReportController extends Controller
             'sales'  => $wantSales ? $this->salesRows($products, $sellerIds, $start, $end, $region->id) : [],
         ])->values();
 
+        $collections = $wantCollections
+            ? $this->collectionMatrix($products, $regions, $sellerIds, $start, $end)
+            : [];
+
         return [
             'month'       => $month,
             'products'    => $products,
@@ -160,9 +164,33 @@ class MonthlySalesReportController extends Controller
                 'stock' => $wantStock ? $this->stockRows($products, $sellerIds, $start, $end, null) : [],
                 'sales' => $wantSales ? $this->salesRows($products, $sellerIds, $start, $end, null) : [],
             ],
-            'collections' => $wantCollections
-                ? $this->collectionMatrix($products, $regions, $sellerIds, $start, $end)
-                : [],
+            'collections' => $collections,
+            'handover'    => $wantCollections ? $this->handoverSummary($collections, $sellerIds, $start, $end) : null,
+        ];
+    }
+
+    /**
+     * التحصيل في الشهر (بتاريخ التحصيل من العميل) مقابل ما ورّده المندوب
+     * للشركة في نفس الشهر (قيود التوريد tran_type 26 بتاريخها). الفرق سببه
+     * تحصيلٌ من شهر سابق ورِّد هذا الشهر، أو تحصيلٌ ما زال مع المندوب.
+     */
+    private function handoverSummary(array $collections, array $sellerIds, Carbon $start, Carbon $end): array
+    {
+        $rows = DB::table('transections')
+            ->where('tran_type', 26)
+            ->whereIn('seller_id', $sellerIds)
+            ->whereBetween('date', [$start->toDateString(), $end->toDateString()])
+            ->orderBy('date')->orderBy('id')
+            ->get(['id', 'date', 'amount', 'description']);
+
+        $collected = array_sum(array_map(fn ($r) => $r['total']['amount'], $collections));
+        $handed = (float) $rows->sum('amount');
+
+        return [
+            'collected' => $collected,
+            'handed'    => $handed,
+            'diff'      => $handed - $collected,
+            'rows'      => $rows,
         ];
     }
 

@@ -659,6 +659,79 @@
     </div>
     @endif
 
+    {{-- ============ توضيح الفروق ============ --}}
+    @if(!empty($collections))
+    <div class="ms-block">
+        <div class="card mb-3">
+            <div class="card-header"><h5 class="mb-0">توضيح: المبيعات مقابل التحصيل لكل صنف</h5></div>
+            <div class="card-body">
+                <p class="text-muted mb-2">التحصيل يُحسب بتاريخ التحصيل من العميل. الفرق بين مبيعات الشهر وتحصيله طبيعي، وسببه موضّح لكل صنف:</p>
+                <ul class="mb-0">
+                    @foreach($collections as $row)
+                        @if(abs($row['sold']['amount'] - $row['total']['amount']) >= 0.01)
+                            <li class="mb-1">
+                                <strong>{{ $row['product']->name }}:</strong>
+                                اتباع {{ number_format($row['sold']['amount'], 2) }}
+                                وصافي المحصّل {{ number_format($row['total']['amount'], 2) }}.
+                                @if($row['diff']['amount'] >= 0.01)
+                                    فاضل على العملاء من مبيعات الشهر <span class="text-danger">{{ number_format($row['diff']['amount'], 2) }}</span>.
+                                @endif
+                                @if($row['prior']['amount'] >= 0.01)
+                                    واتحصّل <span class="text-success">{{ number_format($row['prior']['amount'], 2) }}</span> من فواتير شهور سابقة.
+                                @endif
+                                @if($row['reversed']['amount'] >= 0.01)
+                                    واتطرح رد تحصيل <span class="text-danger">{{ number_format($row['reversed']['amount'], 2) }}</span>.
+                                @endif
+                            </li>
+                        @endif
+                    @endforeach
+                </ul>
+            </div>
+        </div>
+
+        @if(!empty($handover))
+        <div class="card mb-3">
+            <div class="card-header"><h5 class="mb-0">توضيح: التحصيل مقابل توريد المندوب</h5></div>
+            <div class="card-body">
+                <div class="row text-center mb-3">
+                    <div class="col-md-4"><div class="text-muted">اتحصّل من العملاء في الشهر</div><h4>{{ number_format($handover['collected'], 2) }}</h4></div>
+                    <div class="col-md-4"><div class="text-muted">اتورّد للشركة في الشهر</div><h4>{{ number_format($handover['handed'], 2) }}</h4></div>
+                    <div class="col-md-4"><div class="text-muted">الفرق</div><h4 @class(['text-danger' => abs($handover['diff']) >= 0.01])>{{ number_format($handover['diff'], 2) }}</h4></div>
+                </div>
+                @if(abs($handover['diff']) >= 0.01)
+                    <p class="mb-2">
+                        التقرير بيحسب التحصيل <strong>بتاريخ التحصيل من العميل</strong>، والتوريد بيتحسب بتاريخ ما المندوب سلّم الفلوس.
+                        @if($handover['diff'] > 0)
+                            التوريد أكبر: غالبًا فيه تحصيل من شهر سابق اتورّد في الشهر ده، أو توريد فيه مبيعات كاش أو أصناف مش في التقرير.
+                        @else
+                            التحصيل أكبر: غالبًا فيه تحصيل لسه مع المندوب ما اتورّدش، أو هيتورّد الشهر الجاي.
+                        @endif
+                        راجع وصف كل توريد تحت لمعرفة الصيدليات والتواريخ.
+                    </p>
+                @endif
+                @if($handover['rows']->isNotEmpty())
+                    <div class="ms-scroll">
+                        <table class="ms-table">
+                            <thead><tr><th>التاريخ</th><th>رقم القيد</th><th>المبلغ</th><th>الوصف</th></tr></thead>
+                            <tbody>
+                                @foreach($handover['rows'] as $h)
+                                    <tr>
+                                        <td>{{ $h->date }}</td>
+                                        <td>T{{ $h->id }}</td>
+                                        <td>{{ number_format($h->amount, 2) }}</td>
+                                        <td class="ms-label" style="white-space: pre-line; text-align: right;">{{ $h->description }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </div>
+        </div>
+        @endif
+    </div>
+    @endif
+
     {{-- ============ الجداول المجمّعة ============ --}}
     @if($wantStock ?? true)
     <div class="ms-block">
