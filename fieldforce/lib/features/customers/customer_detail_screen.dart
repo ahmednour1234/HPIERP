@@ -69,7 +69,7 @@ class CustomerDetailScreen extends StatelessWidget {
                     Row(
                       children: [
                         Expanded(
-                          child: _stat('الرصيد', balanceText,
+                          child: _stat('المديونية', balanceText,
                               hasBalance ? AppColors.danger : AppColors.good),
                         ),
                         Container(

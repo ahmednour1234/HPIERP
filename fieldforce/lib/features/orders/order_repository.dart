@@ -221,7 +221,9 @@ class ReturnableLine {
         productId: j['product_id'] as int,
         productName: (j['product_name'] ?? '').toString(),
         productCode: (j['product_code'] ?? '').toString(),
-        price: (j['price'] ?? 0).toDouble(),
+        // net_price: ما يُرَدّ فعلًا عن الوحدة بعد خصم الفاتورة. السيرفرات
+        // الأقدم لا ترسله فنرجع لسعر القائمة.
+        price: ((j['net_price'] ?? j['price']) ?? 0).toDouble(),
         quantitySold: (j['quantity_sold'] ?? 0) as num,
         quantityReturned: (j['quantity_returned'] ?? 0) as num,
         quantityReturnable: (j['quantity_returnable'] ?? 0) as num,

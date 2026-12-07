@@ -56,7 +56,9 @@ class Customer {
       mobile: (j['mobile'] ?? '').toString(),
       pharmacyName: j['pharmacy_name']?.toString(),
       address: j['address']?.toString(),
-      balance: (j['balance'] ?? 0).toDouble(),
+      // debt: المديونية الفعلية من المستندات (موجب = على العميل). السيرفرات
+      // الأقدم لا ترسلها فنرجع لـ balance كما كان.
+      balance: ((j['debt'] ?? j['balance']) ?? 0).toDouble(),
       creditLimit: (j['limit'] ?? 0).toDouble(),
       regionId: region?['id'] as int? ?? j['region_id'] as int?,
       regionName: region?['name']?.toString(),
