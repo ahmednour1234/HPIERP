@@ -358,15 +358,6 @@ $total_tax_amount = $product_tax;
                         </select>
                     </div>
 
-                    <div class="form-group">
-                        <label class="input-label" for="">{{ \App\CPU\translate('اختار الحساب') }}</label>
-                        <select name="payment_id" id="account_select" class="form-control select2" required>
-                            @foreach ($accounts as $account)
-                                <option value="{{ $account['id'] }}">{{ $account['account'] }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
                     {{-- المندوب الذي تُسجَّل عليه الفاتورة، ووجهة المبلغ المدفوع. --}}
                     @php
                         $posAdminId = auth('admin')->id();
@@ -388,9 +379,18 @@ $total_tax_amount = $product_tax;
                     <div class="form-group">
                         <label class="input-label">{{ \App\CPU\translate('يُسجَّل المبلغ المدفوع على') }}</label>
                         <div class="d-flex" style="gap:1rem">
-                            <label class="mb-0"><input type="radio" name="collect_to" value="account" checked> {{ \App\CPU\translate('الحساب مباشرة') }}</label>
-                            <label class="mb-0"><input type="radio" name="collect_to" value="seller"> {{ \App\CPU\translate('عهدة المندوب') }}</label>
+                            <label class="mb-0"><input type="radio" name="collect_to" value="account" checked onchange="posCollectTo(this.value)"> {{ \App\CPU\translate('الحساب مباشرة') }}</label>
+                            <label class="mb-0"><input type="radio" name="collect_to" value="seller" onchange="posCollectTo(this.value)"> {{ \App\CPU\translate('عهدة المندوب') }}</label>
                         </div>
+                    </div>
+
+                    <div class="form-group" id="account_group">
+                        <label class="input-label" for="">{{ \App\CPU\translate('اختار الحساب') }}</label>
+                        <select name="payment_id" id="account_select" class="form-control select2" required>
+                            @foreach ($accounts as $account)
+                                <option value="{{ $account['id'] }}">{{ $account['account'] }}</option>
+                            @endforeach
+                        </select>
                     </div>
 
                     <!-- New Image Input Field -->

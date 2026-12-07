@@ -906,6 +906,17 @@ console.log(type);
         try { $.HSCore.components.HSSelect2.init($(this)); } catch (e) {}
     });
 
+    // عهدة المندوب: لا حساب يُختار، والمندوب إجباري.
+    function posCollectTo(v) {
+        var custody = v === 'seller';
+        var group = document.getElementById('account_group');
+        var account = document.getElementById('account_select');
+        var seller = document.getElementById('pos_seller_select');
+        if (group) group.classList.toggle('d-none', custody);
+        if (account) account.required = !custody;
+        if (seller) seller.required = custody;
+    }
+
     // قائمة العملاء بخانة بحث داخلها.
     (function () {
         var select = document.getElementById('customer');

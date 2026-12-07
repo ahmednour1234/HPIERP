@@ -746,6 +746,17 @@ public function place_order(Request $request): RedirectResponse
         'collect_to' => ['nullable', 'in:account,seller'],
     ]);
 
+    // عهدة المندوب: المال في يده لا في حساب، فلا حساب يُختار ولا يُحدَّث.
+    $toCustody = $request->input('collect_to') === 'seller';
+    if ($toCustody && !$request->input('seller_id')) {
+        Toastr::error(translate('اختر المندوب الذي يدخل المبلغ في عهدته'));
+        return back();
+    }
+    if (!$toCustody && !$request->input('payment_id') && !in_array((int) $request->type, [12, 24], true)) {
+        Toastr::error(translate('اختر الحساب'));
+        return back();
+    }
+
     // الفاتورة تُسجَّل على المندوب المختار، وإلا على المستخدم الحالي.
     $ownerId = (int) ($request->input('seller_id') ?: auth('admin')->id());
 
@@ -814,7 +825,7 @@ public function place_order(Request $request): RedirectResponse
     $order->user_id = $user_id;
     $order->coupon_code = $cart['coupon_code'] ?? null;
     $order->coupon_discount_title = $cart['coupon_title'] ?? null;
-    $order->payment_id = $request->payment_id;
+    $order->payment_id = $toCustody ? null : $request->payment_id;
     $order->type = $request->type;
     $order->cash = $request->cash;
     $order->owner_id = $ownerId;
@@ -914,24 +925,26 @@ return redirect()->back()->with('error', 'Insufficient stock');
                     $customer->save();
 
                     // Transaction entry for sales
-                    $payable_account = Account::find($request->payment_id);
+                    $payable_account = $toCustody ? null : Account::find($request->payment_id);
                     $payable_transaction = new Transection;
                     $payable_transaction->tran_type =$request->type;
                     $payable_transaction->seller_id = $ownerId;
-                    $payable_transaction->account_id = $request->payment_id;
+                    $payable_transaction->account_id = $toCustody ? null : $request->payment_id;
                     $payable_transaction->amount = $request->transaction_reference;
                     $payable_transaction->description = 'فاتورة مبيعات';
                     $payable_transaction->debit = $customer->balance;
                     $payable_transaction->credit = $customer->credit;
-                    $payable_transaction->balance = $payable_account->balance + $request->collected_cash;
+                    $payable_transaction->balance = ($payable_account->balance ?? 0) + $request->collected_cash;
                     $payable_transaction->date = date("Y/m/d");
                     $payable_transaction->customer_id = $user_id;
                     $payable_transaction->order_id = $order_id;
                     $payable_transaction->img = $img;
                     $payable_transaction->save();
-  $payable_account->total_in += $request->transaction_reference;
-    $payable_account->balance += $request->transaction_reference; // Update balance as well
-    $payable_account->save();
+                    if ($payable_account) {
+                        $payable_account->total_in += $request->transaction_reference;
+                        $payable_account->balance += $request->transaction_reference;
+                        $payable_account->save();
+                    }
                     // Finalize and save the order
                     $order->total_tax = $total_tax_amount;
                     $order->order_amount = $grand_total;
@@ -944,23 +957,25 @@ return redirect()->back()->with('error', 'Insufficient stock');
 
                 } else {
                     // Cash sale logic
-                    $payable_account = Account::find($request->payment_id);
+                    $payable_account = $toCustody ? null : Account::find($request->payment_id);
                     $payable_transaction = new Transection;
                     $payable_transaction->tran_type = $request->type; // Sales
                     $payable_transaction->seller_id = $ownerId;
-                    $payable_transaction->account_id = $request->payment_id;
+                    $payable_transaction->account_id = $toCustody ? null : $request->payment_id;
                     $payable_transaction->amount = $request->collected_cash;
                     $payable_transaction->description = 'فاتورة مبيعات';
-                    $payable_transaction->balance = $payable_account->balance + $request->collected_cash;
+                    $payable_transaction->balance = ($payable_account->balance ?? 0) + $request->collected_cash;
                     $payable_transaction->date = date("Y/m/d");
                     $payable_transaction->customer_id = $user_id;
                     $payable_transaction->order_id = $order_id;
                     $payable_transaction->img = $img;
                     $payable_transaction->save();
 
-                    $payable_account->balance += $grand_total;
-                    $payable_account->total_in += $request->collected_cash;
-                    $payable_account->save();
+                    if ($payable_account) {
+                        $payable_account->balance += $grand_total;
+                        $payable_account->total_in += $request->collected_cash;
+                        $payable_account->save();
+                    }
 
                     $order->total_tax = $total_tax_amount;
                     $order->order_amount = $grand_total;
@@ -1051,7 +1066,7 @@ return redirect()->back()->with('error', 'Insufficient stock');
         return back();
     }
         // المبلغ المدفوع في يد المندوب: يدخل عهدته ليورّده.
-        if ($type == 4 && $request->input('collect_to') === 'seller' && $request->input('seller_id')) {
+        if ($type == 4 && $toCustody) {
             $paid = (int) $request->cash === 2
                 ? (float) $request->transaction_reference
                 : (float) $request->collected_cash;
