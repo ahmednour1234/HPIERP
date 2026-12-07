@@ -242,18 +242,37 @@
                                         <div class="flex-grow-1">
                                             {{-- كل العملاء محمَّلون: البحث يجري داخل
                                                  القائمة لا بطلبٍ لكل حرف. --}}
-                                            {{-- بحث مستقل عن أي مكتبة: يفلتر خيارات القائمة بالاسم أو الموبايل. --}}
-                                            <input type="search" id="customer_search" class="form-control mb-2"
-                                                   autocomplete="off"
-                                                   placeholder="{{ \App\CPU\translate('ابحث عن عميل بالاسم أو رقم الموبايل') }}">
                                             <select id='customer' name="customer_id"
-                                                    class="form-control js-customer-picker" onchange="customer_change(this.value);">
+                                                    class="form-control d-none" onchange="customer_change(this.value);">
                                                 <option value="">{{\App\CPU\translate('--اختار عميل--')}}</option>
                                                 <option value="0">{{\App\CPU\translate('walking_customer')}}</option>
                                                 @foreach(($customers ?? []) as $c)
                                                     <option value="{{ $c->id }}">{{ $c->name }}@if($c->mobile) ({{ $c->mobile }})@endif</option>
                                                 @endforeach
                                             </select>
+                                            {{-- قائمة عملاء بخانة بحث داخلها؛ القائمة الأصلية مخفية وتبقى مصدر القيمة. --}}
+                                            <div class="pos-cpick" id="customer_picker">
+                                                <button type="button" class="form-control pos-cpick-btn" id="customer_picker_btn">
+                                                    <span id="customer_picker_label">--اختار عميل--</span>
+                                                    <i class="tio-chevron-down"></i>
+                                                </button>
+                                                <div class="pos-cpick-panel d-none" id="customer_picker_panel">
+                                                    <input type="search" class="form-control pos-cpick-search" id="customer_picker_search"
+                                                           autocomplete="off" placeholder="{{ \App\CPU\translate('ابحث بالاسم أو رقم الموبايل') }}">
+                                                    <ul class="pos-cpick-list" id="customer_picker_list"></ul>
+                                                </div>
+                                            </div>
+                                            <style>
+                                                .pos-cpick{position:relative}
+                                                .pos-cpick-btn{display:flex;justify-content:space-between;align-items:center;text-align:right;cursor:pointer;background:#fff}
+                                                .pos-cpick-btn span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+                                                .pos-cpick-panel{position:absolute;z-index:1060;top:calc(100% + 4px);right:0;left:0;background:#fff;border:1px solid #d6e0ea;border-radius:8px;box-shadow:0 8px 24px rgba(16,42,67,.15);padding:.5rem}
+                                                .pos-cpick-list{list-style:none;margin:.5rem 0 0;padding:0;max-height:300px;overflow-y:auto}
+                                                .pos-cpick-list li{padding:.45rem .6rem;border-radius:6px;cursor:pointer}
+                                                .pos-cpick-list li:hover,.pos-cpick-list li.active{background:#eef4fb}
+                                                .pos-cpick-list li.selected{font-weight:700;color:#0f7a4d}
+                                                .pos-cpick-empty{color:#8a9bb0;cursor:default!important}
+                                            </style>
                                         </div>
                                         <div class="">
                                             <button class="w-i6 d-inline-block btn btn-success rounded text-nowrap" id="add_new_customer" type="button" data-toggle="modal" data-target="#add-customer" title="Add Customer">
@@ -887,42 +906,97 @@ console.log(type);
         var select2 = $.HSCore.components.HSSelect2.init($(this));
     });
 
-    // خانة بحث العملاء: تخفي ما لا يطابق، وتختار المطابق الوحيد مباشرة.
+    // قائمة العملاء بخانة بحث داخلها.
     (function () {
-        var input = document.getElementById('customer_search');
         var select = document.getElementById('customer');
-        if (!input || !select) return;
+        var btn = document.getElementById('customer_picker_btn');
+        var panel = document.getElementById('customer_picker_panel');
+        var search = document.getElementById('customer_picker_search');
+        var list = document.getElementById('customer_picker_list');
+        var label = document.getElementById('customer_picker_label');
+        if (!select || !btn) return;
+
         var norm = function (t) {
             return (t || '').toLowerCase()
                 .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
         };
-        input.addEventListener('input', function () {
-            var q = norm(input.value), shown = [];
-            Array.prototype.forEach.call(select.options, function (o) {
-                var keep = !o.value || !q || norm(o.text).indexOf(q) !== -1;
-                o.hidden = !keep;
-                o.disabled = !keep;
-                if (keep && o.value) shown.push(o);
-            });
-            select.size = q ? Math.min(Math.max(shown.length + 1, 2), 8) : 0;
-            if (q && shown.length === 1 && select.value !== shown[0].value) {
-                select.value = shown[0].value;
-                customer_change(select.value);
+        var items = [];
+        function loadItems() {
+            items = Array.prototype.filter.call(select.options, function (o) { return o.value !== ''; })
+                .map(function (o) { return { value: o.value, text: o.text, key: norm(o.text) }; });
+        }
+        var active = -1, shown = [];
+
+        function syncLabel() {
+            var o = select.options[select.selectedIndex];
+            label.textContent = o ? o.text : '--اختار عميل--';
+        }
+
+        function render() {
+            var q = norm(search.value);
+            shown = items.filter(function (it) { return !q || it.key.indexOf(q) !== -1; }).slice(0, 200);
+            active = shown.length ? 0 : -1;
+            list.innerHTML = '';
+            if (!shown.length) {
+                var li = document.createElement('li');
+                li.className = 'pos-cpick-empty';
+                li.textContent = 'لا يوجد عميل مطابق';
+                list.appendChild(li);
+                return;
             }
-            if (window.jQuery) jQuery(select).trigger('change.select2');
+            shown.forEach(function (it, i) {
+                var li = document.createElement('li');
+                li.textContent = it.text;
+                if (it.value === select.value) li.classList.add('selected');
+                if (i === active) li.classList.add('active');
+                li.addEventListener('mousedown', function (e) { e.preventDefault(); choose(it); });
+                list.appendChild(li);
+            });
+        }
+
+        function highlight() {
+            Array.prototype.forEach.call(list.children, function (li, i) { li.classList.toggle('active', i === active); });
+            var el = list.children[active];
+            if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+        }
+
+        function open() {
+            panel.classList.remove('d-none');
+            search.value = '';
+            loadItems();
+            render();
+            search.focus();
+        }
+
+        function close() { panel.classList.add('d-none'); }
+
+        function choose(it) {
+            select.value = it.value;
+            syncLabel();
+            close();
+            customer_change(it.value);
+        }
+
+        btn.addEventListener('click', function () {
+            panel.classList.contains('d-none') ? open() : close();
         });
-        select.addEventListener('change', function () { select.size = 0; });
+        search.addEventListener('input', render);
+        search.addEventListener('keydown', function (e) {
+            if (e.key === 'ArrowDown') { e.preventDefault(); if (active < shown.length - 1) { active++; highlight(); } }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); if (active > 0) { active--; highlight(); } }
+            else if (e.key === 'Enter') { e.preventDefault(); if (shown[active]) choose(shown[active]); }
+            else if (e.key === 'Escape') { close(); btn.focus(); }
+        });
+        document.addEventListener('mousedown', function (e) {
+            if (!document.getElementById('customer_picker').contains(e.target)) close();
+        });
+        // أي كود آخر يغيّر القائمة الأصلية (مثل إضافة عميل جديد) ينعكس على العنوان.
+        select.addEventListener('change', syncLabel);
+        if (window.jQuery) jQuery(select).on('change', syncLabel);
+        syncLabel();
     })();
 
-    // بحثٌ محلي: الخيارات كلها في الصفحة، فلا حاجة لطلبٍ لكل حرف.
-    $('.js-customer-picker').select2({
-        width: '100%',
-        placeholder: '{{ \App\CPU\translate('ابحث بالاسم أو رقم الموبايل') }}',
-        dir: 'rtl',
-        // صندوق البحث دائمًا: Select2 يخفيه حين يرى القائمة
-        // قصيرة، وهنا آلافُ العملاء فالتمرير وحده لا يكفي.
-        minimumResultsForSearch: 0
-    });
+
 
     jQuery(".search-bar-input").on('keyup',function () {
         //$('#search-box').removeClass('d-none');
