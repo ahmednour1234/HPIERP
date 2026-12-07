@@ -128,7 +128,8 @@ class CustomerService
             $account->total_in = $account->total_in + $amount;
             $account->save();
 
-            $customer->balance = $customer->balance - $amount;
+            // الدفعة تُنقص المديونية (credit)، لا رصيد المرتجعات (balance).
+            $customer->credit = (float) $customer->credit - $amount;
             $customer->save();
 
             return [

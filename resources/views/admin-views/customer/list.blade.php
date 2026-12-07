@@ -608,7 +608,8 @@
                         <td class="text-center p-5">
                             @if ($customer->id)
                                 <div class="d-flex justify-content-between align-items-center none">
-                                    <span>{{ $customer->balance . ' ' . \App\CPU\Helpers::currency_symbol() }}</span>
+                                    {{-- دائن: ما للعميل عند الشركة، من المستندات. --}}
+                                    <span>{{ number_format(max(-(float) $customer->debt, 0), 2) . ' ' . \App\CPU\Helpers::currency_symbol() }}</span>
                                     <button type="button" class="btn btn-info btn-sm" onclick="update_customer_balance_cl({{ $customer->id }})" data-toggle="modal" data-target="#update-customer-balance">
                                         <i class="tio-add-circle"></i>
                                     </button>
@@ -620,7 +621,8 @@
                         <td class="text-center p-5">
                             @if ($customer->id)
                                 <div class="d-flex justify-content-between align-items-center">
-                                    <span>{{ $customer->credit . ' ' . \App\CPU\Helpers::currency_symbol() }}</span>
+                                    {{-- مدين: ما على العميل للشركة، من المستندات. --}}
+                                    <span>{{ number_format(max((float) $customer->debt, 0), 2) . ' ' . \App\CPU\Helpers::currency_symbol() }}</span>
                                     <button type="button" class="btn btn-info btn-sm none" onclick="update_customer_credit_cl({{ $customer->id }})" data-toggle="modal" data-target="#update-customer-credit">
                                         <i class="tio-add-circle"></i>
                                     </button>
@@ -657,21 +659,21 @@
                 <tr class="font-weight-bold">
                     <th colspan="6" class="text-end">{{ \App\CPU\translate('تجميع') }}</th>
                     <th class="text-center table-active">
-                        @php $totalBalance = $customers->sum('balance'); @endphp
-                        {{ \App\CPU\translate('مدين') }}: {{ $totalBalance }}
+                        @php $totalBalance = $customers->sum(fn ($c) => max(-(float) $c->debt, 0)); @endphp
+                        {{ \App\CPU\translate('دائن') }}: {{ number_format($totalBalance, 2) }}
                     </th>
                     <th class="text-center table-active">-</th>
                     <th class="text-center table-active">
-                        @php $totalCredit = $customers->sum('credit'); @endphp
-                        {{ \App\CPU\translate('دائن') }}: {{ $totalCredit }}
+                        @php $totalCredit = $customers->sum(fn ($c) => max((float) $c->debt, 0)); @endphp
+                        {{ \App\CPU\translate('مدين') }}: {{ number_format($totalCredit, 2) }}
                     </th>
                     <th colspan="2"></th>
                 </tr>
                 <tr>
                     <th colspan="6" class="text-end">{{ \App\CPU\translate('الصافي') }}</th>
                     <th class="text-center">
-                        @php $netAmount = $totalBalance - $totalCredit; @endphp
-                        {{ $netAmount }} {{ $netAmount >= 0 ? \App\CPU\translate('مدين') : \App\CPU\translate('دائن') }}
+                        @php $netAmount = $totalCredit - $totalBalance; @endphp
+                        {{ number_format(abs($netAmount), 2) }} {{ $netAmount >= 0 ? \App\CPU\translate('مدين') : \App\CPU\translate('دائن') }}
                     </th>
                     <th colspan="3"></th>
                 </tr>

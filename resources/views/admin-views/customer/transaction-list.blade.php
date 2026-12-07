@@ -197,32 +197,14 @@
     </div>
 <div class="media-body">
     @php
-        // Calculate total balance and credit for the customer
-        $totalBalance = $customer->balance; // Assuming balance is a single value
-        $totalCredit = $customer->credit;   // Assuming credit is a single value
-        $netAmount = $totalBalance - $totalCredit; // Calculate net amount
+        // المديونية من المستندات (الفواتير والتحصيل والمرتجعات)، لا من عمودي
+        // balance/credit القديمين اللذين لم يعودا يطابقان الواقع.
+        $debt = \App\Support\CustomerDebt::for((int) $customer->id);
     @endphp
 
-    <!-- Display total balance with appropriate label for creditor/debtor -->
-    <span class="text-body text-hover-primary">
-        {{ number_format(abs($totalBalance), 2) . ' ' . \App\CPU\Helpers::currency_symbol() }}
-        {{ $totalBalance >= 0 ? \App\CPU\translate('دائن') : \App\CPU\translate('مدين') }}
-    </span>
-
-    <span class="text-body text-hover-primary"> - </span>
-
-    <!-- Display total credit with appropriate label for creditor/debtor -->
-    <span class="text-body text-hover-primary">
-        {{ number_format(abs($totalCredit), 2) . ' ' . \App\CPU\Helpers::currency_symbol() }}
-        {{ $totalCredit >= 0 ? \App\CPU\translate('مدين') : \App\CPU\translate('دائن') }}
-    </span>
-
-    <span class="text-body text-hover-primary"> = </span>
-
-    <!-- Display net amount with conditional label for net debtor/creditor -->
-    <span class="text-body text-hover-primary">
-        {{ number_format(abs($netAmount), 2) . ' ' . \App\CPU\Helpers::currency_symbol() }}
-        {{ $netAmount >= 0 ? \App\CPU\translate('صافي دائن') : \App\CPU\translate('صافي مدين') }}
+    <span class="text-body text-hover-primary font-weight-bold">
+        {{ number_format(abs($debt), 2) . ' ' . \App\CPU\Helpers::currency_symbol() }}
+        {{ $debt > 0 ? \App\CPU\translate('مدين (على العميل)') : ($debt < 0 ? \App\CPU\translate('دائن (للعميل)') : '') }}
     </span>
 </div>
 </div>

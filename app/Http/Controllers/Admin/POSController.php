@@ -1805,7 +1805,8 @@ public function order_reverse_collection(Request $request, $id): RedirectRespons
             // The customer owes it again.
             $customer = \App\Models\Customer::lockForUpdate()->find($order->user_id);
             if ($customer) {
-                $customer->balance = (float) $customer->balance + $amount;
+                // المبلغ يعود دينًا على العميل: credit لا balance.
+                $customer->credit = (float) $customer->credit + $amount;
                 $customer->save();
             }
 

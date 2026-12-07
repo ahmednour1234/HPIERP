@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Support\CustomerDebt;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class CustomerResource extends JsonResource
@@ -31,6 +32,9 @@ class CustomerResource extends JsonResource
                 ? (float) $this->longitude : null,
             'balance'       => (float) $this->balance,
             'credit'        => (float) $this->credit,
+            // المديونية الفعلية من المستندات (موجب = على العميل). balance
+            // وcredit عمودان قديمان لا يطابقان الواقع؛ يبقيان للتوافق فقط.
+            'debt'          => isset($this->debt) ? (float) $this->debt : CustomerDebt::for((int) $this->id),
             'limit'         => (float) $this->limit,
             'type'          => $this->type,
             'category_id'   => $this->category_id,

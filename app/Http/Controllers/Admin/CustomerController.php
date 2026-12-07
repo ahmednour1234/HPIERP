@@ -181,6 +181,9 @@ public function list(Request $request): View|Factory|Application
 
     // كل الفلاتر تُرحَّل مع روابط الصفحات، وإلا ضاعت عند الانتقال لصفحة أخرى.
     $customers = $customersQuery
+        // المديونية من المستندات لا من عمودي credit/balance القديمين.
+        ->select('customers.*')
+        ->selectRaw(\App\Support\CustomerDebt::sql() . ' as debt')
         // التخصص يُعرض في الجدول، فيُحمَّل مع الصفحة بدل استعلام لكل صف.
         ->with('category:id,name')
         ->paginate(Helpers::pagination_limit())

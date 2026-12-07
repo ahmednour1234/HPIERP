@@ -4,6 +4,7 @@ namespace App\Repositories;
 
 use App\Models\Customer;
 use App\Models\SellerCustomer;
+use App\Support\CustomerDebt;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -33,6 +34,7 @@ class CustomerRepository extends BaseRepository
             ->where('seller_customers.seller_id', $sellerId)
             ->with('regions:id,name')
             ->select('customers.*')
+            ->selectRaw(CustomerDebt::sql() . ' as debt')
             ->selectSub(
                 fn ($q) => $q->from('orders')
                     ->selectRaw('COUNT(*)')

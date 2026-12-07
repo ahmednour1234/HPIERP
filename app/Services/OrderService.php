@@ -369,8 +369,10 @@ class OrderService
 
             // What the customer owes comes down by what was collected.
             $customer = Customer::lockForUpdate()->find($order->user_id);
+            // التحصيل يُنقص المديونية (credit). كان يُنقص balance، وهو رصيد
+            // المرتجعات لصالح العميل، فتتضاعف المديونية في حساب الويب.
             if ($customer) {
-                $customer->balance = (float) $customer->balance - $amount;
+                $customer->credit = (float) $customer->credit - $amount;
                 $customer->save();
             }
 
@@ -606,6 +608,16 @@ class OrderService
                     // so normalise before crediting the refund.
                     $customer->balance = (float) $customer->balance + $grandTotal;
                     $customer->save();
+                }
+
+                // ما بقي على فاتورة البيع يدخل مديونية العميل (credit) كما
+                // يفعل v1 والويب؛ كان v2 لا يسجّله فيظهر العميل غير مدين.
+                if ($type === self::TYPE_SALE) {
+                    $owed = round((float) $order->order_amount - (float) $order->transaction_reference, 2);
+                    if ($owed > 0) {
+                        $customer->credit = (float) $customer->credit + $owed;
+                        $customer->save();
+                    }
                 }
             }
 
