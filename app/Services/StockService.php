@@ -135,7 +135,8 @@ class StockService
                 'remain_stock'     => $totalRemaining,
                 'total_cash'       => $this->transactionTotal($sellerId, 4, 1),
                 'total_credit'     => $this->transactionTotal($sellerId, 4, 2),
-                'installment_total'=> Installment::where('seller_id', $sellerId)->sum('total_price'),
+                // تحصيلات v1 وv2 منذ التقفيلة السابقة، لا كل ما حصّله المندوب منذ بدأ.
+                'installment_total'=> \App\Services\CollectionsQuery::sinceLastSettlement($sellerId, $settlementId),
                 'refund_total'     => Transection::where('tran_type', 7)->where('seller_id', $sellerId)->sum('amount'),
                 'products'         => $this->soldBreakdown($sellerId, $orders->pluck('id')->all()),
                 'remain_products'  => $remainProducts,

@@ -247,11 +247,11 @@ $total_installment_base = $installments->sum('total_price');
     // التحصيلات لكل شهر: استعلام واحد بدل 12.
     $monthly_installments = array_fill(1, 12, 0);
 
-    $installmentRows = (clone $this->installmentall)
-        ->whereIn('seller_id', $sellerIds)
+    // v1 وv2 معًا: تحصيلات v2 لا تُكتب في installments.
+    $installmentRows = \App\Services\CollectionsQuery::rows($sellerIds->all())
         ->whereBetween('created_at', [$yearStart, $yearEnd])
         ->when($from && $to, fn($q) => $q->whereBetween('created_at', [$from, $to]))
-        ->selectRaw($monthExpr . ' as m, SUM(total_price) as total')
+        ->selectRaw($monthExpr . ' as m, SUM(amount) as total')
         ->groupBy('m')
         ->pluck('total', 'm');
 

@@ -251,11 +251,10 @@ class StockController extends Controller
         ->get()
         ->keyBy('seller_id');
 
-    $installments = HistoryInstallment::whereIn('seller_id', $sellerIds)
-        ->selectRaw('seller_id, COALESCE(SUM(total_price), 0) as total')
-        ->groupBy('seller_id')
-        ->get()
-        ->keyBy('seller_id');
+    // تحصيلات v1 وv2 منذ آخر تقفيلة لكل مندوب، كالنقدي والآجل (active=1).
+    $installments = collect($sellerIds)->mapWithKeys(fn ($id) => [
+        $id => (object) ['total' => \App\Services\CollectionsQuery::sinceLastSettlement((int) $id)],
+    ]);
 
     $orderCounts = Order::whereIn('owner_id', $sellerIds)
         ->selectRaw('owner_id, COUNT(*) as c')
@@ -474,7 +473,7 @@ public function return_dispatch(Request $request, $id): RedirectResponse
             'cash_sales' => (float) Transection::where('seller_id', $seller_id)->where('tran_type', 4)->where('cash', 1)->where('active', 1)->sum('amount'),
             'credit_sales' => (float) Transection::where('seller_id', $seller_id)->where('tran_type', 4)->where('cash', 2)->where('active', 1)->sum('amount'),
             'refund_sales' => (float) Transection::where('seller_id', $seller_id)->where('tran_type', 7)->where('active', 1)->sum('amount'),
-            'installments' => (float) Installment::where('seller_id', $seller_id)->sum('total_price'),
+            'installments' => \App\Services\CollectionsQuery::sinceLastSettlement((int) $seller_id),
             'orders_count' => $orders->count(),
             'sold_products_count' => $stocks->count(),
             'untouched_products_count' => $remain_stocks->count(),

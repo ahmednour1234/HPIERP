@@ -309,6 +309,10 @@
                     <tbody>
                     @forelse($installments as $key => $installment)
                         @php
+                            // صفحة الإشعار تمرّر سجلات HistoryInstallment مباشرة،
+                            // بلا source ولا amount.
+                            $installment->source = $installment->source ?? 'installment';
+                            $installment->amount = $installment->amount ?? $installment->total_price;
                             // عمود img يحمل البادئة "shop/" أصلًا، فإضافتها
                             // مرة أخرى تنتج storage/shop/shop/... ولا تُحمَّل.
                             $img = $installment->img
@@ -323,7 +327,7 @@
                             <td>{{ optional($installment->customer)->name ?: '—' }}</td>
                             <td>{{ $installment->customer->regions->name ?? '—' }}</td>
 
-                            <td class="col-price">{{ number_format($installment->total_price, 2) }}</td>
+                            <td class="col-price">{{ number_format($installment->amount, 2) }}</td>
                             <td class="col-note">{{ $installment->note ?: '—' }}</td>
 
                             <td class="col-num">
@@ -344,7 +348,7 @@
                                 @if($img)
                                     <img src="{{ $img }}" alt="{{ \App\CPU\translate('الصورة') }}"
                                          class="in-thumb" loading="lazy"
-                                         data-toggle="modal" data-target="#imageModal{{ $installment->id }}"
+                                         data-toggle="modal" data-target="#imageModal{{ $installment->source }}{{ $installment->id }}"
                                          onerror="this.outerHTML='&lt;span class=\'in-noimg\'&gt;&lt;i class=\'tio-image\'&gt;&lt;/i&gt;&lt;/span&gt;'">
                                 @else
                                     <span class="in-noimg"><i class="tio-image"></i></span>
@@ -353,6 +357,7 @@
 
                             <td>
                                 <div class="in-row-actions">
+                                    @if($installment->source === 'installment')
                                     <button type="button" class="btn btn-sm btn-outline-primary"
                                             onclick="print_invoice('{{ $installment->id }}')">
                                         <i class="tio-download"></i> {{ \App\CPU\translate('فاتورة') }}
@@ -366,6 +371,20 @@
                                             <i class="tio-history"></i> {{ \App\CPU\translate('عكس التحصيل') }}
                                         </button>
                                     </form>
+                                    @elseif($installment->source === 'receivable')
+                                    <form action="{{ route('admin.pos.orders.reverse', ['id' => $installment->order_id]) }}"
+                                          method="POST" class="d-inline"
+                                          onsubmit="return confirm('هل أنت متأكد من رد تحصيل {{ number_format($installment->amount, 2) }} من الفاتورة {{ $installment->order_id }}؟');">
+                                        @csrf
+                                        <input type="hidden" name="amount" value="{{ $installment->amount }}">
+                                        <input type="hidden" name="note" value="رد تحصيل رقم {{ $installment->id }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                                            <i class="tio-history"></i> {{ \App\CPU\translate('عكس التحصيل') }}
+                                        </button>
+                                    </form>
+                                    @else
+                                    <span class="badge badge-soft-danger">{{ \App\CPU\translate('رد تحصيل') }}</span>
+                                    @endif
                                 </div>
                             </td>
                         </tr>
@@ -400,8 +419,9 @@
     {{-- النوافذ خارج الجدول: <div> داخل <tbody> ترميز غير صالح فينقله
          المتصفح خارج الجدول. --}}
     @foreach($installments as $installment)
+        @php($installment->source = $installment->source ?? 'installment')
         @if($installment->img)
-            <div class="modal fade" id="imageModal{{ $installment->id }}" tabindex="-1" aria-hidden="true">
+            <div class="modal fade" id="imageModal{{ $installment->source }}{{ $installment->id }}" tabindex="-1" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
                     <div class="modal-content">
                         <div class="modal-header">

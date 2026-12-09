@@ -1451,35 +1451,22 @@ public function installment_export(Request $request)
     $sellerIds = AdminSeller::where('admin_id', $adminId)->pluck('seller_id')->all();
     $sellerIds[] = $adminId;
 
-    $query = \App\Models\Installment::with(['customer', 'seller'])
-        ->whereIn('seller_id', $sellerIds);
+    $items = $this->collectionsQuery($request)
+        ->orderByDesc('created_at')->orderByDesc('id')
+        ->get();
+    $this->attachCollectionParties($items);
 
-    if ($request->filled('search')) {
-        $search = $request->input('search');
-        $query->where(function ($q) use ($search) {
-            $q->where('id', 'like', "%{$search}%")
-              ->orWhere('order_id', 'like', "%{$search}%")
-              ->orWhereHas('customer', fn ($c) => $c->where('name', 'like', "%{$search}%"));
-        });
-    }
+    $sources = ['installment' => 'تحصيل (قديم)', 'receivable' => 'تحصيل', 'reversal' => 'رد تحصيل'];
 
-    if ($request->filled('from_date')) {
-        $query->whereDate('created_at', '>=', $request->input('from_date'));
-    }
-    if ($request->filled('to_date')) {
-        $query->whereDate('created_at', '<=', $request->input('to_date'));
-    }
-
-    $this->applyRegionFilter($query, $request);
-
-    $rows = $query->latest('id')->get()->map(fn ($i) => [
+    $rows = $items->map(fn ($i) => [
         'رقم التحصيل' => $i->id,
+        'المصدر'      => $sources[$i->source] ?? $i->source,
         'رقم الفاتورة' => $i->order_id ?: '',
-        'التاريخ'     => optional($i->created_at)->format('Y-m-d H:i'),
+        'التاريخ'     => $i->created_at ? Carbon::parse($i->created_at)->format('Y-m-d H:i') : '',
         'المندوب'     => trim(($i->seller->f_name ?? '') . ' ' . ($i->seller->l_name ?? '')),
         'العميل'      => $i->customer->name ?? '',
         'المنطقة'     => optional($i->customer->regions ?? null)->name ?? '',
-        'المبلغ'      => round((float) $i->total_price, 2),
+        'المبلغ'      => round((float) $i->amount, 2),
         'ملاحظات'     => $i->note,
     ]);
 
@@ -1526,6 +1513,59 @@ private function applyRegionFilter($query, Request $request): void
     }
 
     $query->whereHas('customer', fn ($q) => $q->whereIn('region_id', $regions));
+}
+
+/** تحصيلات مناديب هذا الحساب (CollectionsQuery) بفلاتر الصفحة. */
+private function collectionsQuery(Request $request): \Illuminate\Database\Query\Builder
+{
+    $adminId   = Auth::guard('admin')->id();
+    $sellerIds = AdminSeller::where('admin_id', $adminId)->pluck('seller_id')->all();
+    $sellerIds[] = $adminId;
+
+    $query = \App\Services\CollectionsQuery::rows($sellerIds);
+
+    if ($request->filled('search')) {
+        $search = $request->input('search');
+        $query->where(function ($q) use ($search) {
+            $q->where('c.id', 'like', "%{$search}%")
+              ->orWhere('c.order_id', 'like', "%{$search}%")
+              ->orWhereIn('c.customer_id', DB::table('customers')
+                  ->where('name', 'like', "%{$search}%")->select('id'))
+              ->orWhereIn('c.seller_id', DB::table('admins') // جدول Seller
+                  ->where(fn ($s) => $s->where('f_name', 'like', "%{$search}%")
+                      ->orWhere('l_name', 'like', "%{$search}%")
+                      ->orWhereRaw("CONCAT(f_name,' ',l_name) LIKE ?", ["%{$search}%"]))
+                  ->select('id'));
+        });
+    }
+
+    $regions = array_filter((array) $request->input('region_id'), fn ($v) => $v !== '' && $v !== null);
+    if ($regions) {
+        $query->whereIn('c.customer_id', DB::table('customers')->whereIn('region_id', $regions)->select('id'));
+    }
+
+    // كل حدّ يعمل وحده: «من تاريخ» دون «إلى تاريخ» يعني حتى اليوم.
+    if ($request->filled('from_date')) {
+        $query->where('c.created_at', '>=', Carbon::parse($request->input('from_date'))->startOfDay());
+    }
+    if ($request->filled('to_date')) {
+        $query->where('c.created_at', '<=', Carbon::parse($request->input('to_date'))->endOfDay());
+    }
+
+    return $query;
+}
+
+/** يربط المندوب والعميل (مع المنطقة) بصفوف collectionsQuery دون استعلام لكل صف. */
+private function attachCollectionParties(\Illuminate\Support\Collection $rows): void
+{
+    $sellers   = \App\Models\Seller::whereIn('id', $rows->pluck('seller_id')->filter()->unique())->get()->keyBy('id');
+    $customers = Customer::with('regions')
+        ->whereIn('id', $rows->pluck('customer_id')->filter()->unique())->get()->keyBy('id');
+
+    foreach ($rows as $row) {
+        $row->seller   = $sellers[$row->seller_id] ?? null;
+        $row->customer = $customers[$row->customer_id] ?? null;
+    }
 }
 
 /** The region ids currently selected, for re-checking the control. */
@@ -2245,46 +2285,18 @@ public function installment_list(Request $request): Factory|View|Application
     // مجموع الـ collected_cash من الطلبات فقط:
     $collectedCashSum = (float) $ordersCashQuery->sum('transaction_reference');
 
-    /* ===================== Installments: نفس الفلاتر ===================== */
-    $baseQuery = $this->installment
-        ->where(function ($q) use ($sellerIds, $adminId) {
-            $q->whereIn('seller_id', $sellerIds)
-              ->orWhere('seller_id', $adminId);
-        })
-        ->with(['customer', 'seller']);
+    /* ===================== التحصيلات: المصدران معًا ===================== */
+    $baseQuery = $this->collectionsQuery($request);
 
-    if (!empty($search)) {
-        $baseQuery->where(function ($q) use ($search) {
-            $q->where('id', 'like', "%{$search}%")            // رقم القسط
-              ->orWhere('order_id', 'like', "%{$search}%")     // رقم الفاتورة المرتبطة (لو موجود)
-              ->orWhereHas('customer', function ($sub) use ($search) {
-                  $sub->where('name', 'like', "%{$search}%");
-              })
-              ->orWhereHas('seller', function ($sub) use ($search) {
-                  $sub->where('f_name', 'like', "%{$search}%")
-                      ->orWhere('l_name', 'like', "%{$search}%")
-                      ->orWhereRaw("CONCAT(f_name,' ',l_name) LIKE ?", ["%{$search}%"]);
-              });
-        });
-    }
+    // الإجمالي صافٍ: صفوف رد التحصيل مبالغها سالبة.
+    $totalAmount = (float) (clone $baseQuery)->sum('amount');
 
-    // Accepts a single region or several.
-    $this->applyRegionFilter($baseQuery, $request);
-
-    if (!empty($fromDate) && !empty($toDate)) {
-        $baseQuery->whereBetween('created_at', [
-            Carbon::parse($fromDate)->startOfDay(),
-            Carbon::parse($toDate)->endOfDay(),
-        ]);
-    }
-
-    // إجمالي مبلغ الأقساط (إن كنت تحتاجه)
-    $totalAmount = (clone $baseQuery)->sum('total_price');
-
-    // Pagination للأقساط
-    $installments = $baseQuery->latest()
+    $installments = $baseQuery
+        ->orderByDesc('created_at')->orderByDesc('id')
         ->paginate(Helpers::pagination_limit())
         ->appends($request->query());
+
+    $this->attachCollectionParties($installments->getCollection());
 
     // عرض الصفحة: أضفت collectedCashSum مع باقي الداتا
     return view('admin-views.pos.installment.list', compact(

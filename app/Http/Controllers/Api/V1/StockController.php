@@ -257,7 +257,8 @@ public function index(Request $request): JsonResponse
         $total_cash = $this->transection->where('tran_type', 4)->where('cash',1)->where('seller_id', $seller->id)->sum('amount');
         $total_credit = $this->transection->where('tran_type', 4)->where('cash',2)->where('seller_id', $seller->id)->sum('amount');
         $refund_total = $this->transection->where('tran_type', 7)->where('seller_id', $seller->id)->sum('amount');
-        $installment = $this->installment->where('seller_id', $seller->id)->sum('total_price');
+        // تحصيلات v1 وv2 منذ التقفيلة السابقة، لا كل ما حصّله المندوب منذ بدأ.
+        $installment = \App\Services\CollectionsQuery::sinceLastSettlement($seller->id, $order_id);
         
         $data = [
             'vehicle_code' => $this->vehicleCode($seller->vehicle_code),
