@@ -1821,10 +1821,18 @@ public function order_reverse_collection(Request $request, $id): RedirectRespons
                 ? \App\Models\Account::lockForUpdate()->find($order->payment_id)
                 : null;
 
+            // من قبض المبلغ: محصِّل آخر تحصيل على الفاتورة، وإلا صاحبها
+            // (المقبوض عند البيع يدخل عهدة صاحب الفاتورة).
+            $collectorId = \App\Models\Transection::where('order_id', $order->id)
+                ->where('tran_type', 'Receivable')->where('debit', 1)->where('credit', 0)
+                ->latest('id')->value('seller_id')
+                ?? \App\Models\Installment::where('order_id', $order->id)->latest('id')->value('seller_id')
+                ?? $order->owner_id;
+
             \App\Models\Transection::create([
                 'tran_type'   => 'Receivable',
                 'account_id'  => $order->payment_id,
-                'seller_id'   => $order->owner_id,
+                'seller_id'   => $collectorId,
                 'customer_id' => $order->user_id,
                 'order_id'    => $order->id,
                 'amount'      => $amount,
@@ -1840,6 +1848,14 @@ public function order_reverse_collection(Request $request, $id): RedirectRespons
                 $account->balance   = $account->balance - $amount;
                 $account->total_out = (float) $account->total_out + $amount;
                 $account->save();
+            }
+
+            // التحصيل أدخل المبلغ عهدة من قبضه، فالرد يُخرجه منها. كان الرد
+            // لا يمسّ العهدة فتبقى على المندوب فلوسٌ رُدَّت.
+            $collector = \App\Models\Seller::lockForUpdate()->find($collectorId);
+            if ($collector) {
+                $collector->credit = (string) ((float) $collector->credit - $amount);
+                $collector->save();
             }
 
             // The customer owes it again.
@@ -3045,7 +3061,9 @@ public function reservation_export_notification(Request $request, $type, $active
 
                 // 6) Revert seller’s commission & credit
                 // $seller->decrement('commission', $amount);
-                // $seller->decrement('credit',     $amount);
+                // التحصيل أدخل المبلغ عهدة المندوب، فالعكس يُخرجه منها.
+                $seller->credit = (string) ((float) $seller->credit - $amount);
+                $seller->save();
 
                 // 7) Restore customer’s credit
                 $customer->increment('credit', $amount);
