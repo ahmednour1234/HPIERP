@@ -618,6 +618,19 @@ class OrderService
                         $customer->credit = (float) $customer->credit + $owed;
                         $customer->save();
                     }
+
+                    // المقبوض عند البيع في يد المندوب: يدخل عهدته وعمولته
+                    // كما يفعل v1. كان v2 لا يسجّله، فنقصت عهدة كل مندوب
+                    // بكل ما قبضه نقدًا عند البيع منذ 2026-10-03.
+                    $paid = round((float) $order->transaction_reference, 2);
+                    if ($paid > 0) {
+                        $seller = Seller::lockForUpdate()->find($sellerId);
+                        if ($seller) {
+                            $seller->credit     = (string) ((float) $seller->credit + $paid);
+                            $seller->commission = (string) ((float) $seller->commission + $paid);
+                            $seller->save();
+                        }
+                    }
                 }
             }
 
