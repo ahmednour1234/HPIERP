@@ -68,43 +68,23 @@ public function index(Request $request)
 
 public function status(Request $request, $id)
 {
-    $transactionseller = TransactionSeller::findOrFail($id);
+    // الاعتماد والرفض عبر SellerDepositService: يقفل صف التوريد ويرفض
+    // تغيير توريدٍ حُسم. كانت هذه الدالة تعتمد بلا فحص ولا قفل، فضغطتان
+    // على «موافقة» تُدخلان المبلغ الخزنة مرتين وتخصمانه من عهدة المندوب
+    // مرتين (حدث 8 مرات على الإنتاج، آخرها توريد 566 يوم 2026-12-16)،
+    // ويمكن رفض توريدٍ معتمد فيبقى أثره في الخزنة والعهدة.
+    $deposits = app(\App\Services\SellerDepositService::class);
 
-    $amount = $transactionseller->amount;
-    $seller = $transactionseller->sellers;
-    $account = Account::findOrFail($transactionseller->account_id);
-
-    // تحديث الحالة فقط
-    $transactionseller->active = $request->input('active');
-    $transactionseller->save();
-
-    // إذا كانت الحالة = 1 نفذ عملية التحويل
-    if ($request->input('active') == 1) {
-        $transaction = new Transection;
-        $transaction->tran_type = 26;
-        $transaction->account_id = $account->id;
-        $transaction->amount = $amount;
-        $transaction->description = $transactionseller->note;
-        $transaction->balance = $account->balance + $amount;
-        $transaction->date = now();
-        $transaction->seller_id = $seller->id;
-        $transaction->img = $transactionseller->img;
-        $transaction->save();
-
-        // تحديث الحساب
-        $account->total_in += $amount;
-        $account->balance += $amount;
-        $account->save();
-
-        // خصم المبلغ من رصيد المندوب
-        if ($seller) {
-            $seller->credit -= $amount;
-            $seller->save();
+    try {
+        if ((int) $request->input('active') === \App\Services\SellerDepositService::APPROVED) {
+            $deposits->approve((int) $id, auth('admin')->id());
+            Toastr::success('تمت الموافقة على التحويل');
+        } elseif ((int) $request->input('active') === \App\Services\SellerDepositService::REJECTED) {
+            $deposits->reject((int) $id);
+            Toastr::warning('تم رفض عملية التحويل');
         }
-
-        Toastr::success('تمت الموافقة على التحويل');
-    } elseif ($request->input('active') == 2) {
-        Toastr::warning('تم رفض عملية التحويل');
+    } catch (\InvalidArgumentException $e) {
+        Toastr::error($e->getMessage());
     }
 
     return redirect()->back();
