@@ -550,6 +550,12 @@ public function placeOrder(Request $request): JsonResponse
         return response()->json(['message' => 'Cart is empty or invalid'], 403);
     }
 
+    // A discount that wipes out the whole invoice leaves nothing to collect.
+    if (((float) $request->extra_discount > 0 || (float) $request->coupon_discount > 0)
+        && round((float) $request->order_amount, 2) <= 0) {
+        return response()->json(['message' => 'لا يمكن أن يكون إجمالي الفاتورة صفرًا بعد الخصم'], 422);
+    }
+
     // Retrieve customer details
     $customer = \App\Models\Customer::find($request->user_id);
     if (!$customer) {

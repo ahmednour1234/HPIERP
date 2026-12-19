@@ -541,6 +541,11 @@ class OrderService
             $couponDiscount = (float) ($data['coupon_discount'] ?? 0);
             $grandTotal = ($subTotal - $discountTotal) + $taxTotal - $extraDiscount - $couponDiscount;
 
+            // A discount that wipes out the whole invoice leaves nothing to collect.
+            if (($extraDiscount > 0 || $couponDiscount > 0) && round($grandTotal, 2) <= 0) {
+                throw new \InvalidArgumentException('لا يمكن أن يكون إجمالي الفاتورة صفرًا بعد الخصم');
+            }
+
             // نوع الدفع حين لا يرسله التطبيق: كان الافتراضي «كاش» دائمًا،
             // فتُكتب فاتورة على رصيد العميل لم يُحصَّل منها شيء «كاش».
             $data['cash'] = $this->resolveCash($data, $grandTotal);
