@@ -245,6 +245,15 @@ class OrderService
 
             $grandTotal = round($refund + $taxTotal, 2);
 
+            // Cash the customer paid on the invoice and has not had back yet.
+            // The seller hands that back, so it leaves the seller's custody
+            // instead of becoming a credit on the customer's account.
+            $paid          = (float) $original->transaction_reference;
+            $refundedCash  = (float) Order::where('parent_id', $original->id)
+                ->where('type', self::TYPE_RETURN)->sum('transaction_reference');
+            $cashBack      = round(min($grandTotal, max(0, $paid - $refundedCash)), 2);
+            $toCustomer    = round($grandTotal - $cashBack, 2);
+
             $return = Order::create([
                 'owner_id'       => $sellerId,
                 'user_id'        => $original->user_id,
@@ -255,6 +264,8 @@ class OrderService
                 'total_tax'      => $taxTotal,
                 'order_amount'   => round($grandTotal, 2),
                 'collected_cash' => $grandTotal,
+                // On a return: the part of the refund paid back in cash.
+                'transaction_reference' => $cashBack,
                 'update_flag'    => 0,
             ]);
 
@@ -281,9 +292,18 @@ class OrderService
 
             // The refund comes off what the customer owes.
             $customer = Customer::find($original->user_id);
-            if ($customer) {
-                $customer->balance = (float) $customer->balance + $grandTotal;
+            if ($customer && $toCustomer > 0) {
+                $customer->balance = (float) $customer->balance + $toCustomer;
                 $customer->save();
+            }
+
+            // The cash given back comes out of the seller who holds it.
+            if ($cashBack > 0) {
+                $seller = Seller::lockForUpdate()->find($sellerId);
+                if ($seller) {
+                    $seller->credit = (string) ((float) $seller->credit - $cashBack);
+                    $seller->save();
+                }
             }
 
             return $return->load(['details', 'customer']);
