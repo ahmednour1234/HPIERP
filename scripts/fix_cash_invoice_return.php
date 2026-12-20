@@ -22,10 +22,12 @@ printf("invoice %d seller=%d customer=%d cash=%s amount=%s paid=%s\n",
 foreach ($returns as $r) printf("  return %d amount=%s cash_back=%s at %s\n", $r->id, $r->order_amount, $r->transaction_reference, $r->created_at);
 
 $paid = (float) $o->transaction_reference;
-$left = $paid - (float) $returns->sum('transaction_reference');
+$left = getenv('FORCE') === '1' ? $paid : $paid - (float) $returns->sum('transaction_reference');
 $plan = [];
 foreach ($returns as $r) {
-    if ((float) $r->transaction_reference > 0) continue;   // already handled
+    // Returns made by v1 or the web store collected_cash here too, so it is not proof
+    // the cash was taken back. FORCE=1 ignores it.
+    if (getenv('FORCE') !== '1' && (float) $r->transaction_reference > 0) continue;
     $back = round(min((float) $r->order_amount, max(0, $left)), 2);
     if ($back <= 0) break;
     $plan[] = [$r, $back];
