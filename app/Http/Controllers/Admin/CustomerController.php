@@ -641,7 +641,8 @@ public function update_credit(Request $request)
     DB::beginTransaction(); // Start the transaction
 
     try {
-        $order = Order::findOrFail($request->order_id);
+        // Lock the invoice so two quick submits cannot both pass the "fully paid" check.
+        $order = Order::lockForUpdate()->findOrFail($request->order_id);
 
         // Calculate the transaction reference (total paid so far)
         $transaction_reference = Order::where('id', $order->id)
