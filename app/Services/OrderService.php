@@ -248,10 +248,7 @@ class OrderService
             // Cash the customer paid on the invoice and has not had back yet.
             // The seller hands that back, so it leaves the seller's custody
             // instead of becoming a credit on the customer's account.
-            $paid          = (float) $original->transaction_reference;
-            $refundedCash  = (float) Order::where('parent_id', $original->id)
-                ->where('type', self::TYPE_RETURN)->sum('transaction_reference');
-            $cashBack      = round(min($grandTotal, max(0, $paid - $refundedCash)), 2);
+            $cashBack      = self::cashBackFor($original, $grandTotal);
             $toCustomer    = round($grandTotal - $cashBack, 2);
 
             $return = Order::create([
@@ -264,8 +261,6 @@ class OrderService
                 'total_tax'      => $taxTotal,
                 'order_amount'   => round($grandTotal, 2),
                 'collected_cash' => $grandTotal,
-                // On a return: the part of the refund paid back in cash.
-                'transaction_reference' => $cashBack,
                 'update_flag'    => 0,
             ]);
 
@@ -318,6 +313,40 @@ class OrderService
 
             return $return->load(['details', 'customer']);
         });
+    }
+
+    /**
+     * How much of a new return of $returnTotal goes back to the customer in cash.
+     *
+     * A return first clears what is still unpaid on the invoice; only what is
+     * left over was paid already and is handed back. A cash invoice paid in
+     * full gives it all back; an unpaid credit invoice gives nothing back.
+     * Call before the new return is saved.
+     */
+    public static function cashBackFor(Order $invoice, float $returnTotal): float
+    {
+        $returnedBefore = (float) Order::where('parent_id', $invoice->id)
+            ->where('type', self::TYPE_RETURN)->sum(DB::raw('ABS(order_amount)'));
+        $owed = (float) $invoice->order_amount - (float) $invoice->transaction_reference
+              - ($returnedBefore - self::cashRefunded($invoice->id));
+
+        return round(min($returnTotal, max(0, $returnTotal - max(0, $owed))), 2);
+    }
+
+    /**
+     * Cash already handed back to the customer on returns against an invoice.
+     * Read from the «مرتجع نقدي» rows, the same ones CustomerDebt reads; the
+     * order columns cannot hold it (Order::saving keeps them equal).
+     */
+    public static function cashRefunded(int $invoiceId): float
+    {
+        return round((float) DB::table('transections as t')
+            ->join('orders as r', 'r.id', '=', 't.order_id')
+            ->where('r.parent_id', $invoiceId)
+            ->where('r.type', self::TYPE_RETURN)
+            ->where('t.tran_type', (string) self::TYPE_RETURN)
+            ->where('t.description', 'like', 'مرتجع نقدي%')
+            ->sum('t.amount'), 2);
     }
 
     /** Returns are only meaningful against a sale. */

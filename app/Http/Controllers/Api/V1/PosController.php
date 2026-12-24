@@ -1358,6 +1358,11 @@ if ($oldOrder->type == 7 || $oldOrder->type==12 || $oldOrder->type==24 ) {
             
         }
 
+        // Part of the refund handed back in cash: what the invoice had already
+        // been paid beyond what is still owed. Worked out before this return exists.
+        $cashBack   = \App\Services\OrderService::cashBackFor($oldOrder, (float) $totalReturnOverall);
+        $toCustomer = round((float) $totalReturnOverall - $cashBack, 2);
+
         // 10. Create new Order for return
         $newOrder = new \App\Models\Order();
         $newOrder->owner_id             = auth()->id();
@@ -1415,11 +1420,27 @@ if ($oldOrder->type == 7 || $oldOrder->type==12 || $oldOrder->type==24 ) {
             'order_id' => $newOrder->id,
             'img' => '',
         ];
-    // Create the transaction record
-    $this->transection->create($transaction_data);
-    
-        $customer->balance += $totalReturnOverall;
+    // One row per destination of the refund. The cash row is marked
+    // «مرتجع نقدي», which CustomerDebt reads as no longer owed to the customer.
+    if ($cashBack > 0) {
+        $this->transection->create(array_merge($transaction_data, [
+            'amount' => $cashBack, 'debit' => $cashBack,
+            'description' => 'مرتجع نقدي للفاتورة ' . $oldOrder->id,
+        ]));
+        // The seller hands the cash back, so it leaves the seller's custody.
+        $returnSeller = \App\Models\Seller::lockForUpdate()->find(Auth::id());
+        if ($returnSeller) {
+            $returnSeller->credit = (string) ((float) $returnSeller->credit - $cashBack);
+            $returnSeller->save();
+        }
+    }
+    if ($toCustomer > 0) {
+        $this->transection->create(array_merge($transaction_data, [
+            'amount' => $toCustomer, 'debit' => $toCustomer,
+        ]));
+        $customer->balance += $toCustomer;
         $customer->save();
+    }
 
         // 17. Save return order details
         foreach ($productsReturnData as $pd) {
