@@ -275,20 +275,30 @@ class OrderService
             unset($line);
             OrderDetail::insert($lines);
 
-            Transection::create([
-                'tran_type'   => (string) self::TYPE_RETURN,
-                'seller_id'   => $sellerId,
-                'account_id'  => $data['type'] ?? $original->payment_id,
-                'customer_id' => $original->user_id,
-                'order_id'    => $return->id,
-                'amount'      => $grandTotal,
-                'cash'        => $data['cash'] ?? $original->cash,
-                'description' => $data['note'] ?? 'مرتجع مبيعات',
-                'debit'       => 0,
-                'credit'      => 1,
-                'balance'     => $grandTotal,
-                'date'        => now()->toDateString(),
-            ]);
+            // One row per destination of the refund. The cash row carries the
+            // «مرتجع نقدي» description that CustomerDebt reads: that part went
+            // back to the customer in hand and is no longer owed to them.
+            $refundRows = array_filter([
+                ['amount' => $cashBack,   'description' => 'مرتجع نقدي للفاتورة ' . $original->id],
+                ['amount' => $toCustomer, 'description' => $data['note'] ?? 'مرتجع مبيعات'],
+            ], fn ($row) => $row['amount'] > 0);
+
+            foreach ($refundRows as $row) {
+                Transection::create([
+                    'tran_type'   => (string) self::TYPE_RETURN,
+                    'seller_id'   => $sellerId,
+                    'account_id'  => $data['type'] ?? $original->payment_id,
+                    'customer_id' => $original->user_id,
+                    'order_id'    => $return->id,
+                    'amount'      => $row['amount'],
+                    'cash'        => $data['cash'] ?? $original->cash,
+                    'description' => $row['description'],
+                    'debit'       => 0,
+                    'credit'      => 1,
+                    'balance'     => $row['amount'],
+                    'date'        => now()->toDateString(),
+                ]);
+            }
 
             // The refund comes off what the customer owes.
             $customer = Customer::find($original->user_id);

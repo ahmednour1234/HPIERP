@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\DB;
  * المستندات صحيحة ويمكن للمحاسب تتبّعها فاتورةً فاتورة:
  *
  *   المديونية = Σ (قيمة الفاتورة − المدفوع عليها)       [مبيعات type 4]
- *             − Σ المرتجعات المحسوبة لرصيد العميل         [type 7، عدا المردود نقدًا من حساب]
+ *             − Σ المرتجعات                                [type 7]
+ *             + Σ ما رُدّ منها نقدًا للعميل              [حركة 7 وصفها «مرتجع نقدي…»]
  *             − Σ دفعات لا ترتبط بفاتورة                  [Receivable/Income بلا order_id]
  *             + Σ ما صُرف للعميل من حساب                  [tran_type 13]
  *
@@ -36,11 +37,13 @@ class CustomerDebt
                       WHERE o.user_id = {$id} AND o.type = 4 AND o.archived_at IS NULL), 0)
           - COALESCE((SELECT SUM(r.order_amount)
                       FROM orders r
+                      WHERE r.user_id = {$id} AND r.type = 7 AND r.archived_at IS NULL), 0)
+          + COALESCE((SELECT SUM(rt.amount)
+                      FROM transections rt
+                      JOIN orders r ON r.id = rt.order_id
                       WHERE r.user_id = {$id} AND r.type = 7 AND r.archived_at IS NULL
-                        AND NOT EXISTS (SELECT 1 FROM transections rt
-                                        WHERE rt.order_id = r.id AND rt.tran_type = '7'
-                                          AND rt.account_id IS NOT NULL
-                                          AND rt.description LIKE 'مرتجع نقدي%')), 0)
+                        AND rt.tran_type = '7'
+                        AND rt.description LIKE 'مرتجع نقدي%'), 0)
           - COALESCE((SELECT SUM(p.amount)
                       FROM transections p
                       WHERE p.customer_id = {$id} AND p.order_id IS NULL

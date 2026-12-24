@@ -48,6 +48,11 @@ DB::statement("CREATE TABLE cashret_fix{$id}_$tag AS SELECT 'admin' k, id, credi
 DB::transaction(function () use ($plan, $o, $total) {
     foreach ($plan as [$r, $back]) {
         DB::table('orders')->where('id', $r->id)->update(['transaction_reference' => $back]);
+        // CustomerDebt reads this description as "given back in cash".
+        if ($back >= (float) $r->order_amount) {
+            DB::table('transections')->where('order_id', $r->id)->where('tran_type', '7')
+                ->update(['description' => 'مرتجع نقدي للفاتورة ' . $o->id]);
+        }
     }
     DB::table('admins')->where('id', $o->owner_id)
         ->update(['credit' => DB::raw('CAST(COALESCE(credit,0) AS DECIMAL(15,2)) - ' . $total)]);
