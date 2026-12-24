@@ -357,7 +357,10 @@ class OrderService
             // شاشة العميل يزيدها، وهي مضبوطة على كل فاتورة فيها
             // collected_cash بينما العكس غير صحيح.
             $collected = round((float) $order->transaction_reference, 2);
-            $remaining = round($total - $collected, 2);
+            // Returned goods are no longer owed.
+            $returned  = round((float) Order::where('parent_id', $order->id)
+                ->where('type', self::TYPE_RETURN)->sum(DB::raw('ABS(order_amount)')), 2);
+            $remaining = round($total - $returned - $collected, 2);
 
             if ($amount > $remaining) {
                 throw new \InvalidArgumentException('المبلغ يتجاوز المتبقّي على الفاتورة');

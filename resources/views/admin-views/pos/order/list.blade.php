@@ -699,13 +699,19 @@
 <td class="pos-orders-collection">
                                 @php
                                     $invoiceTotal = (float) $order->order_amount;
-                                    $collected    = (float) $order->collected_cash;
-                                    $remaining    = max($invoiceTotal - $collected, 0);
+                                    $returned     = (float) ($returnedAmount[$order->id] ?? 0);
+                                    // transaction_reference grows with every later collection;
+                                    // collected_cash is written at sale only.
+                                    $collected    = (float) $order->transaction_reference;
+                                    $remaining    = round(max($invoiceTotal - $returned - $collected, 0), 2);
                                 @endphp
 
                                 <div class="mb-1">
                                     <span class="pos-orders-collection-total">{{ number_format($collected, 2) }}</span>
                                     <small class="text-muted">/ {{ number_format($invoiceTotal, 2) }}</small>
+                                    @if ($returned > 0)
+                                        <br><small class="text-danger">{{ \App\CPU\translate('مرتجع') }} {{ number_format($returned, 2) }}</small>
+                                    @endif
                                 </div>
 
                                 @if ($remaining > 0)
@@ -720,8 +726,6 @@
 
                                 {{-- تحصيل من الويب: يظهر فقط إن كان على الفاتورة متبقٍ.
                                      نفس خدمة التطبيق، فالقيود واحدة. --}}
-                                @php($remaining = round((float) $order->order_amount - (float) $order->collected_cash, 2))
-
                                 @if ($remaining > 0)
                                     <button type="button"
                                             class="btn btn-sm btn-outline-success btn-block pos-orders-collect-btn"

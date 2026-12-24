@@ -1331,6 +1331,15 @@ public function order_list(Request $request): Factory|View|Application
         ->selectRaw('orders.parent_id as pid, COALESCE(SUM(order_details.quantity), 0) as qty')
         ->pluck('qty', 'pid');
 
+    // What has been returned against each invoice, in money. The remaining
+    // column subtracts it: a returned item is no longer owed.
+    $returnedAmount = DB::table('orders')
+        ->whereIn('parent_id', $pageIds)
+        ->where('type', 7)
+        ->groupBy('parent_id')
+        ->selectRaw('parent_id as pid, COALESCE(SUM(ABS(order_amount)), 0) as amt')
+        ->pluck('amt', 'pid');
+
     $orderedQty = DB::table('order_details')
         ->whereIn('order_id', $pageIds)
         ->groupBy('order_id')
@@ -1365,7 +1374,7 @@ public function order_list(Request $request): Factory|View|Application
     return view('admin-views.pos.order.list', compact(
         'orders', 'search', 'fromDate', 'toDate', 'regions', 'regionId', 'sellers',
         'orderAmountSum', 'collectedCashSum', 'remainingSum', 'quantitySum',
-        'productCount', 'done', 'accounts', 'returnedQty', 'orderedQty'
+        'productCount', 'done', 'accounts', 'returnedQty', 'orderedQty', 'returnedAmount'
     ));
 }
 
