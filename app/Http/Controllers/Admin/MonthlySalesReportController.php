@@ -150,6 +150,11 @@ class MonthlySalesReportController extends Controller
             ? $this->collectionMatrix($products, $regions, $sellerIds, $start, $end)
             : [];
 
+        // الإجمالي يتبع فلتر المناطق: كان يُحسب على كل المناديب وكل
+        // الفواتير فيُظهر أرقام الشركة كلها تحت منطقة واحدة.
+        $selectedRegions = array_values(array_filter(array_map('intval', (array) $request->input('region_ids', []))));
+        $totalsScope     = $selectedRegions ?: null;
+
         return [
             'month'       => $month,
             'products'    => $products,
@@ -161,8 +166,8 @@ class MonthlySalesReportController extends Controller
             'wantSales'   => $wantSales,
             'wantCollections' => $wantCollections,
             'totals'      => [
-                'stock' => $wantStock ? $this->stockRows($products, $sellerIds, $start, $end, null) : [],
-                'sales' => $wantSales ? $this->salesRows($products, $sellerIds, $start, $end, null) : [],
+                'stock' => $wantStock ? $this->stockRows($products, $sellerIds, $start, $end, $totalsScope) : [],
+                'sales' => $wantSales ? $this->salesRows($products, $sellerIds, $start, $end, $totalsScope) : [],
             ],
             'collections' => $collections,
             'handover'    => $wantCollections ? $this->handoverSummary($collections, $sellerIds, $start, $end) : null,
@@ -197,16 +202,34 @@ class MonthlySalesReportController extends Controller
     /** بيانات محمَّلة مرة واحدة لكل تقرير، تُرشَّح بعدها في الذاكرة. */
     private array $cache = [];
 
-    /** فواتير منطقة بعينها من مجموعة محمَّلة سلفًا. null تعني كل المناطق. */
-    private function ordersInRegion($orders, ?int $regionId)
+    /**
+     * فواتير منطقة أو مجموعة مناطق من مجموعة محمَّلة سلفًا.
+     * null تعني كل المناطق؛ مصفوفة تعني المناطق المختارة في الفلتر.
+     */
+    private function ordersInRegion($orders, int|array|null $regionId)
     {
-        if (!$regionId) {
+        if ($regionId === null || $regionId === [] || $regionId === 0) {
             return $orders;
         }
+        $wanted = array_map('intval', (array) $regionId);
 
         return $orders->filter(
-            fn ($order) => (int) (optional($order->customer)->region_id ?? 0) === $regionId
+            fn ($order) => in_array((int) (optional($order->customer)->region_id ?? 0), $wanted, true)
         );
+    }
+
+    /** مناديب منطقة أو مجموعة مناطق، من seller_regions. null تعني الكل. */
+    private function sellersInRegion(array $sellerIds, int|array|null $regionId): array
+    {
+        if ($regionId === null || $regionId === [] || $regionId === 0) {
+            return $sellerIds;
+        }
+        $inRegion = [];
+        foreach ((array) $regionId as $id) {
+            $inRegion = array_merge($inRegion, $this->cache['sellersByRegion'][(int) $id] ?? []);
+        }
+
+        return array_values(array_intersect($sellerIds, array_unique($inRegion)));
     }
 
     /**
@@ -365,7 +388,7 @@ class MonthlySalesReportController extends Controller
      * Sales are counted from invoices, because returns can put units back on
      * the van after an invoice has already reduced the live stock.
      */
-    private function stockRows($products, array $sellerIds, Carbon $start, Carbon $end, ?int $regionId): array
+    private function stockRows($products, array $sellerIds, Carbon $start, Carbon $end, int|array|null $regionId): array
     {
         $rows = [
             'opening'  => [], // المتبقي مع المناديب (من الشهر السابق)
@@ -374,9 +397,7 @@ class MonthlySalesReportController extends Controller
             'closing'  => [], // الباقي مع المناديب (بعد انتهاء الشهر)
         ];
 
-        $scopedSellers = $regionId
-            ? array_values(array_intersect($sellerIds, $this->cache['sellersByRegion'][$regionId] ?? []))
-            : $sellerIds;
+        $scopedSellers = $this->sellersInRegion($sellerIds, $regionId);
 
         $stockTotals = $this->stockTotals($products->pluck('id')->all(), $scopedSellers, $start, $end);
 
@@ -484,7 +505,7 @@ class MonthlySalesReportController extends Controller
      * التحصيل يقع على الفاتورة ككل لا على صنف بعينه، فيُوزَّع على الأصناف
      * بنسبة قيمة كل صنف من إجمالي الفاتورة.
      */
-    private function salesRows($products, array $sellerIds, Carbon $start, Carbon $end, ?int $regionId): array
+    private function salesRows($products, array $sellerIds, Carbon $start, Carbon $end, int|array|null $regionId): array
     {
         $productIds = $products->pluck('id')->all();
         $blank = fn () => array_fill_keys($productIds, ['qty' => 0.0, 'amount' => 0.0]);
