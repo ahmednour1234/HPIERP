@@ -478,7 +478,7 @@ $total_installment_base = $installments->sum('total_price');
         $returnsByParent = \App\Models\Order::where('type', 7)
             ->whereIn('parent_id', $orders->pluck('id'))
             ->with('details:id,order_id,product_id,quantity,price')
-            ->get(['id', 'parent_id'])
+            ->get(['id', 'parent_id', 'order_amount'])
             ->groupBy('parent_id');
 
         $stocks = \App\Models\Stock::whereIn('seller_id', $ids)
@@ -500,6 +500,13 @@ $total_installment_base = $installments->sum('total_price');
             $quantitySum = 0.0;
             $priceSum = 0.0;
 
+            // الإيصالات بالمبلغ الباقي عليها، لا بالتصنيف: الباقي = القيمة −
+            // المرتجع − المحصّل. كان التصنيف يعدّ «تحصيل جزئي» في الخانتين،
+            // و«جزئي + جزئي» في المحصّلة حتى لو بقي عليها مبلغ.
+            $receiptsSettled = 0;
+            $receiptsOpen    = 0;
+            $openAmount      = 0.0;
+
             foreach ($sellerOrders as $o) {
                 $originalQty = (float) $o->details->sum('quantity');
                 $paidAmount  = (float) $o->transaction_reference;
@@ -513,6 +520,15 @@ $total_installment_base = $installments->sum('total_price');
 
                 $returns     = $returnsByParent->get($o->id, collect());
                 $returnedQty = (float) $returns->flatMap->details->sum('quantity');
+
+                $remaining = round($orderAmount - (float) $returns->sum(fn ($r) => abs((float) $r->order_amount)) - $paidAmount, 2);
+                if ($remaining > 0) {
+                    $receiptsOpen++;
+                    $openAmount += $remaining;
+                } elseif ($paidAmount > 0) {
+                    // مرتجعة بالكامل دون تحصيل ليست «محصّلة»؛ لها عدّادها.
+                    $receiptsSettled++;
+                }
 
                 if ($orderAmount <= $paidAmount && $orderAmount > 0) {
                     $status = 'paid';
@@ -583,12 +599,9 @@ $total_installment_base = $installments->sum('total_price');
                 // نفس تعريفَي القالب الأصلي حرفيًا. لاحظ أن partial_paid
                 // يُحتسب في الاثنين معًا؛ أبقيناه كما هو حتى لا تتغيّر الأرقام
                 // المعروضة، فتغييره قرار عمل لا قرار أداء.
-                'collected_receipts'   => $statusCounts['paid']
-                                          + $statusCounts['partial_paid']
-                                          + $statusCounts['partial_both'],
-                'uncollected_receipts' => $statusCounts['unpaid']
-                                          + $statusCounts['partial_returned']
-                                          + $statusCounts['partial_paid'],
+                'collected_receipts'   => $receiptsSettled,
+                'uncollected_receipts' => $receiptsOpen,
+                'uncollected_amount'   => round($openAmount, 2),
             ];
         }
 

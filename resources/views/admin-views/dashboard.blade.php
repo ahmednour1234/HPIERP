@@ -909,8 +909,9 @@
                                 <span class="dashboard-status-pill dashboard-status-pill--info">تحصيل جزئي: {{ $invoiceStatusCounts['partial_paid'] ?? 0 }}</span>
                                 <span class="dashboard-status-pill dashboard-status-pill--danger">إرجاع جزئي: {{ $invoiceStatusCounts['partial_returned'] ?? 0 }}</span>
                                 <span class="dashboard-status-pill dashboard-status-pill--info">جزئي + جزئي: {{ $invoiceStatusCounts['partial_both'] ?? 0 }}</span>
-                                <span class="dashboard-status-pill">إيصالات محصلة: {{ $paidInvoices }}</span>
-                                <span class="dashboard-status-pill">إيصالات غير محصلة: {{ $unpaidInvoices }}</span>
+                                <span class="dashboard-status-pill">إيصالات محصلة بالكامل: {{ $paidInvoices }}</span>
+                                <span class="dashboard-status-pill">إيصالات عليها باقي: {{ $unpaidInvoices }}</span>
+                                <span class="dashboard-status-pill">الباقي عليها: {{ number_format($stat['uncollected_amount'] ?? 0, 2) }}</span>
                                 <span class="dashboard-status-pill">قيمة المنتجات: {{ number_format($priceSum, 2) }}</span>
                             </div>
                         </a>
