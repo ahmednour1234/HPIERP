@@ -182,21 +182,14 @@ private function soldProductsRows(Request $request): array
         $orderAmount    = round((float) $order->order_amount, 2);
         $transactionRef = round((float) $order->transaction_reference, 2);
         $originalQty    = (float) $order->details->sum('quantity');
-        $returnedQty    = (float) $returnsByParent->get($order->id, collect())->flatMap->details->sum('quantity');
+        $orderReturns   = $returnsByParent->get($order->id, collect());
+        $returnedQty    = (float) $orderReturns->flatMap->details->sum('quantity');
+        $returnedAmount = (float) $orderReturns->flatMap->details
+            ->sum(fn ($d) => (float) $d->price * (float) $d->quantity);
 
-        if ($orderAmount == $transactionRef || $transactionRef > $orderAmount) {
-            $status = 'paid';
-        } elseif ($transactionRef == 0 && $returnedQty >= $originalQty && $originalQty > 0) {
-            $status = 'returned_fully';
-        } elseif (($transactionRef > 0) && ($orderAmount - $transactionRef > 0) && $returnedQty == 0) {
-            $status = 'partial_paid';
-        } elseif ($transactionRef == 0 && $returnedQty > 0 && $returnedQty < $originalQty) {
-            $status = 'partial_returned';
-        } elseif ($transactionRef > 0 && $returnedQty > 0) {
-            $status = 'partial_both';
-        } else {
-            $status = 'unpaid';
-        }
+        $status = $this->invoiceStatus(
+            $orderAmount, $transactionRef, $originalQty, $returnedQty, $returnedAmount
+        );
 
         if (!empty($selectedStatuses) && !in_array($status, $selectedStatuses, true)) {
             continue;
@@ -625,6 +618,39 @@ public function getreportProducts(Request $request)
 }
 
 
+/**
+ * حالة الفاتورة على الصافي بعد المرتجع لا على القيمة الأصلية: فاتورة حُصِّل
+ * جزء منها وأُرجع باقيها لم يَعُد عليها مستحقّ، فهي «محصّلة» لا «جزئي + جزئي».
+ * «لا باقي عليها» (remaining ≤ 0) ⇒ مكتملة دائمًا، كي يتطابق مجموع الحالات غير
+ * المكتملة مع عدد الفواتير التي عليها مبلغ باقٍ فعليًّا.
+ */
+private function invoiceStatus(
+    float $orderAmount,
+    float $paidAmount,
+    float $originalQty,
+    float $returnedQty,
+    float $returnedAmount
+): string {
+    $remaining = round($orderAmount - $returnedAmount - $paidAmount, 2);
+
+    if ($remaining <= 0) {
+        return ($paidAmount == 0 && $originalQty > 0 && $returnedQty >= $originalQty)
+            ? 'returned_fully'
+            : 'paid';
+    }
+    if ($paidAmount > 0 && $returnedQty == 0) {
+        return 'partial_paid';
+    }
+    if ($paidAmount == 0 && $returnedQty > 0 && $returnedQty < $originalQty) {
+        return 'partial_returned';
+    }
+    if ($paidAmount > 0 && $returnedQty > 0) {
+        return 'partial_both';
+    }
+
+    return 'unpaid';
+}
+
 private function renderFastProductReport(
     array $validated,
     $productsall,
@@ -727,23 +753,13 @@ private function renderFastProductReport(
                     $orderAmount = round((float) $order->order_amount, 2);
                     $transactionRef = round((float) $order->transaction_reference, 2);
                     $originalQty = (float) ($originalQtyByOrder[$order->id] ?? 0);
-                    $returnedQty = (float) optional($returnsByParent->get($order->id))->returned_qty;
+                    $orderReturns = $returnsByParent->get($order->id);
+                    $returnedQty = (float) optional($orderReturns)->returned_qty;
+                    $returnedAmount = (float) optional($orderReturns)->returned_amount;
 
-                    if ($orderAmount == $transactionRef || $transactionRef > $orderAmount) {
-                        $status = 'paid';
-                    } elseif ($transactionRef == 0 && $returnedQty >= $originalQty && $originalQty > 0) {
-                        $status = 'returned_fully';
-                    } elseif (($transactionRef > 0) && ($orderAmount - $transactionRef > 0) && $returnedQty == 0) {
-                        $status = 'partial_paid';
-                    } elseif ($transactionRef == 0 && $returnedQty > 0 && $returnedQty < $originalQty) {
-                        $status = 'partial_returned';
-                    } elseif ($transactionRef > 0 && $returnedQty > 0) {
-                        $status = 'partial_both';
-                    } else {
-                        $status = 'unpaid';
-                    }
-
-                    $statusByOrder[$order->id] = $status;
+                    $statusByOrder[$order->id] = $status = $this->invoiceStatus(
+                        $orderAmount, $transactionRef, $originalQty, $returnedQty, $returnedAmount
+                    );
                     $invoiceStatusCounts[$status]++;
                 }
             });
@@ -855,18 +871,9 @@ private function renderFastProductReport(
         $returnedQty = (int) ($orderReturns->returned_qty ?? 0);
         $returnedAmount = (float) ($orderReturns->returned_amount ?? 0);
 
-        $status = 'unpaid';
-        if ($orderamount == $paidAmount || $paidAmount > $orderamount) {
-            $status = 'paid';
-        } elseif ($paidAmount == 0 && $returnedQty >= $originalQty && $originalQty > 0) {
-            $status = 'returned_fully';
-        } elseif (($paidAmount > 0) && ($orderamount - $paidAmount > 0) && $returnedQty == 0) {
-            $status = 'partial_paid';
-        } elseif ($paidAmount == 0 && $returnedQty > 0 && $returnedQty < $originalQty) {
-            $status = 'partial_returned';
-        } elseif ($paidAmount > 0 && $returnedQty > 0) {
-            $status = 'partial_both';
-        }
+        $status = $this->invoiceStatus(
+            (float) $orderamount, (float) $paidAmount, (float) $originalQty, (float) $returnedQty, $returnedAmount
+        );
 
         if ($status === 'paid') {
             $collectedUnits += $originalQty;

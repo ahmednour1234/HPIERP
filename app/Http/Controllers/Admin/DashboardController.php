@@ -535,12 +535,15 @@ $total_installment_base = $installments->sum('total_price');
                 // التصنيف على الصافي بعد المرتجع لا على القيمة الأصلية: فاتورة
                 // حُصِّل جزء منها وأُرجع باقيها لم يَعُد عليها مستحقّ، فهي «محصّلة»
                 // لا «جزئي + جزئي». هذا يطابق عدّاد «عليها باقي» (remaining).
-                $netAmount = round($orderAmount - $returnedAmount, 2);
-                if ($netAmount > 0 && $remaining <= 0) {
-                    $status = 'paid';
-                } elseif ($paidAmount == 0 && $originalQty > 0 && $returnedQty >= $originalQty) {
-                    $status = 'returned_fully';
-                } elseif ($paidAmount > 0 && $remaining > 0 && $returnedQty == 0) {
+                // الصافي بعد المرتجع. «لا باقي عليها» (remaining ≤ 0) تعني فاتورة
+                // مكتملة قطعًا، فتُصنَّف مكتملةً دائمًا كي يتطابق مجموع الحالات غير
+                // المكتملة مع عدّاد «عليها باقي».
+                if ($remaining <= 0) {
+                    // أُرجعت كل الكمية دون تحصيل ⇒ مرتجعة بالكامل، وإلا فمحصّلة.
+                    $status = ($paidAmount == 0 && $originalQty > 0 && $returnedQty >= $originalQty)
+                        ? 'returned_fully'
+                        : 'paid';
+                } elseif ($paidAmount > 0 && $returnedQty == 0) {
                     $status = 'partial_paid';
                 } elseif ($paidAmount == 0 && $returnedQty > 0 && $returnedQty < $originalQty) {
                     $status = 'partial_returned';
