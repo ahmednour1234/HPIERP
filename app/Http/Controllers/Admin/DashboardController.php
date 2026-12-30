@@ -520,8 +520,10 @@ $total_installment_base = $installments->sum('total_price');
 
                 $returns     = $returnsByParent->get($o->id, collect());
                 $returnedQty = (float) $returns->flatMap->details->sum('quantity');
+                // قيمة المرتجع نفسها التي يخصمها «الباقي»، فيتفق التصنيف مع العدّاد.
+                $returnedAmount = (float) $returns->sum(fn ($r) => abs((float) $r->order_amount));
 
-                $remaining = round($orderAmount - (float) $returns->sum(fn ($r) => abs((float) $r->order_amount)) - $paidAmount, 2);
+                $remaining = round($orderAmount - $returnedAmount - $paidAmount, 2);
                 if ($remaining > 0) {
                     $receiptsOpen++;
                     $openAmount += $remaining;
@@ -530,11 +532,15 @@ $total_installment_base = $installments->sum('total_price');
                     $receiptsSettled++;
                 }
 
-                if ($orderAmount <= $paidAmount && $orderAmount > 0) {
+                // التصنيف على الصافي بعد المرتجع لا على القيمة الأصلية: فاتورة
+                // حُصِّل جزء منها وأُرجع باقيها لم يَعُد عليها مستحقّ، فهي «محصّلة»
+                // لا «جزئي + جزئي». هذا يطابق عدّاد «عليها باقي» (remaining).
+                $netAmount = round($orderAmount - $returnedAmount, 2);
+                if ($netAmount > 0 && $remaining <= 0) {
                     $status = 'paid';
                 } elseif ($paidAmount == 0 && $originalQty > 0 && $returnedQty >= $originalQty) {
                     $status = 'returned_fully';
-                } elseif ($paidAmount > 0 && ($orderAmount - $paidAmount) > 0 && $returnedQty == 0) {
+                } elseif ($paidAmount > 0 && $remaining > 0 && $returnedQty == 0) {
                     $status = 'partial_paid';
                 } elseif ($paidAmount == 0 && $returnedQty > 0 && $returnedQty < $originalQty) {
                     $status = 'partial_returned';
@@ -552,15 +558,17 @@ $total_installment_base = $installments->sum('total_price');
                     $collectedUnits += (int) ceil(min(1, $paidAmount / $orderAmount) * $originalQty);
                 } elseif ($status === 'partial_both') {
                     // نفس معادلة القالب الأصلي: النسبة تُحسب على الصافي بعد
-                    // خصم المرتجع، لا على قيمة الفاتورة كاملة.
-                    $returnedAmount = (float) $returns->flatMap->details
+                    // خصم المرتجع، لا على قيمة الفاتورة كاملة. قيمة المرتجع هنا
+                    // من تفاصيل سطور المرتجع (price×quantity)، فلها متغيّر محلي
+                    // كي لا تدوس returnedAmount/netAmount المعرَّفَين أعلاه.
+                    $returnedLineAmount = (float) $returns->flatMap->details
                         ->sum(fn ($d) => (float) $d->price * (float) $d->quantity);
 
-                    $netQty    = max(0, $originalQty - $returnedQty);
-                    $netAmount = max(0.0, $orderAmount - $returnedAmount);
+                    $netQty        = max(0, $originalQty - $returnedQty);
+                    $netPaidAmount = max(0.0, $orderAmount - $returnedLineAmount);
 
-                    if ($netAmount > 0) {
-                        $collectedUnits += (int) ceil(min(1, $paidAmount / $netAmount) * $netQty);
+                    if ($netPaidAmount > 0) {
+                        $collectedUnits += (int) ceil(min(1, $paidAmount / $netPaidAmount) * $netQty);
                     }
                 }
             }
