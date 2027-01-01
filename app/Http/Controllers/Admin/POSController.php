@@ -3065,8 +3065,14 @@ public function reservation_export_notification(Request $request, $type, $active
                     $origTrans->delete();
                 }
 
-                // 5) Revert the order’s collected amount
-                // $order->decrement('transaction_reference', $amount);
+                // 5) Revert the order’s collected amount.
+                // كان decrement بلا حدٍّ أدنى، فإلغاء قسطين من فاتورة حُصِّل
+                // منها أقلّ ينزل بالمحصّل تحت الصفر (الفاتورة 396 ثبّتت ذلك:
+                // −60). الحدّ الأدنى صفر يمنع المحصّل السالب، ونكتب
+                // collected_cash ليبقى العمودان متطابقين عبر Order::saving.
+                $newCollected = max(0, round((float) $order->transaction_reference - (float) $amount, 2));
+                $order->collected_cash = $newCollected;
+                $order->save();
 
                 // 6) Revert seller’s commission & credit
                 // $seller->decrement('commission', $amount);
